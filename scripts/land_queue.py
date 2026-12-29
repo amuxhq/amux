@@ -71,6 +71,10 @@ WARM_BUILDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("//crates/amux:linux-release[binary]", "//crates/amux:linux-release[debug]"),
     ),
     (
+        "root//build/platforms:linux-arm64-shipping-release",
+        ("//crates/amux:linux-release[binary]", "//crates/amux:linux-release[debug]"),
+    ),
+    (
         "root//build/platforms:windows-shipping-release",
         (
             "//crates/amux:amux",

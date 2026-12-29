@@ -380,6 +380,7 @@ fn a_delete_warning_says_what_the_host_previewed() {
             branch: branch.map(Into::into),
             own_commits,
             uncommitted,
+            changed_copies: vec![".env".into()],
         };
 
     let dirty = preview(true, Some("fix"), Some(2), totals(3, 42, 7));
@@ -390,6 +391,7 @@ fn a_delete_warning_says_what_the_host_previewed() {
             uncommitted: totals(3, 42, 7),
             branch: Some("fix".into()),
             branch_commits: Some(2),
+            changed_copies: vec![".env".into()],
         })
     );
     assert!(goes.discards());

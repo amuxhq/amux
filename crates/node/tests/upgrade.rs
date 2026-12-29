@@ -17,10 +17,11 @@
 //! build makes afresh, so nothing here reads those.
 //!
 //! Each directory under `tests/fixtures/upgrade/` is one release's, made at
-//! its tag by `just upgrade-fixture`. 0.11.0's is the base: profiles from
-//! before it are not read. A later release gets one only when it writes
-//! something the base cannot hold; any other writes what an earlier one
-//! already holds. Until the base is committed there is nothing to open.
+//! its tag by `just upgrade-fixture`. 0.11.0's is the base. A later release
+//! gets one only when it writes something the base cannot hold; any other
+//! writes what an earlier one already holds. Until the base is committed there
+//! is nothing to open here, and `just store-check` alone holds the migrations
+//! that bring a 0.10 store forward against the newest release.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

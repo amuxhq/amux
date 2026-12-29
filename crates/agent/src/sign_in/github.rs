@@ -7,6 +7,7 @@ use std::process::Stdio;
 use sign_ins::screen::github_page;
 use tokio::io::{AsyncReadExt as _, BufReader};
 use tokio::process::Command;
+use wire::shared_sign_in::SignIn;
 use wire::{ProgramSignInPage, SharedSignIn};
 
 use super::{From, Person, lasting, not_started};
@@ -18,7 +19,7 @@ pub(super) async fn sign_in(
 ) -> Result<SharedSignIn, String> {
     if from != From::New {
         match token(command, None).await? {
-            Some(token) => return Ok(lasting(token)),
+            Some(token) => return Ok(lasting(SignIn::Token(token))),
             None if from == From::Held => return Err("gh is signed out here.".to_owned()),
             None => {}
         }
@@ -28,7 +29,7 @@ pub(super) async fn sign_in(
     log_in(gh(command, config), person).await?;
     let token = token(command, config).await?;
     token
-        .map(lasting)
+        .map(|token| lasting(SignIn::Token(token)))
         .ok_or_else(|| "gh signed in and gave no token.".to_owned())
 }
 

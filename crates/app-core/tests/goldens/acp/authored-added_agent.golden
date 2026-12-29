@@ -43,7 +43,7 @@
 ## 31 input {"answer":{"answer":{"link":{"action":"accept"}},"ask":"ask-2"},"id":"i6"}
   ask none
 == chat
-     2 agent-message:6d31 AgentMessage { from: "reviewer", kind: Message, text: [Text("Please check the tests.")], to: "", sent: Unspecified, rejection: "" }
+     2 agent-message:6d31 AgentMessage { from: "reviewer", kind: Message, text: [Text("Please check the tests.")], to: "", sent: Unspecified, rejection: "", cannot_answer: false }
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: None, outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("Checking.")], streaming: false, working_note: false }
      4 tool:c1 Command { command: "Run cargo test", description: "", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..tool:c1 x1 recent=0] decision=Decision { outcome: Dismissed, granted: None, note: None }

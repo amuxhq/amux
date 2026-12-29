@@ -180,6 +180,16 @@ fn the_agent_is_told_of_a_key_that_is_not_saved() {
             assert!(told.contains("Your person allowed request 1"), "{told}");
             let says = told.contains("The Hetzner key isn't saved");
             assert_eq!(says, unsaved, "{:?}: {told}", I::KIND);
+            // Its person sees the request and what came of it, not the words.
+            let messages = run.messages();
+            let [drawn] = &*messages else {
+                panic!("{:?} draws it once: {messages:?}", I::KIND);
+            };
+            assert_eq!(drawn.kind(), wire::EnvelopeKind::Outcome);
+            let outcome = drawn.outcome.as_ref().expect("what came of it");
+            assert_eq!(outcome.end(), wire::ApprovalEnd::Allowed);
+            let request = outcome.request.as_ref().expect("of which request");
+            assert_eq!(request.request_id, ASK);
         }
     }
     holds::<Claude>();

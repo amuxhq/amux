@@ -481,10 +481,11 @@ class WarmReleasesTest(unittest.TestCase):
         done, said = self.warm()
         self.assertTrue(done)
         lines = self.asked.read_text().splitlines()
-        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(lines), 3)
         self.assertIn("linux-shipping-release", lines[0])
         self.assertIn("--materializations none", lines[0])
-        self.assertIn("windows-shipping-release", lines[1])
+        self.assertIn("linux-arm64-shipping-release", lines[1])
+        self.assertIn("windows-shipping-release", lines[2])
         self.assertIn("warmed linux-shipping-release", said)
         self.assertIn("warmed windows-shipping-release", said)
 

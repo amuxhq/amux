@@ -449,7 +449,12 @@ ALTER TABLE trusted_hosts ADD COLUMN started_for BLOB; -- a sandbox: the host an
 ALTER TABLE agents ADD COLUMN approvals BLOB; -- amux.v1.AgentApprovals: what it asked its person to allow; NULL for nothing
 ALTER TABLE deliveries ADD COLUMN waits INTEGER NOT NULL DEFAULT 0; -- turn: the child waits for its person, and reports again
 "#,
-    // 4: what agents in the sandboxes this host controls used, as each sandbox
+    // 4: what an agent's host brought into the worktree it made for it. NULL,
+    // as in every row from before, says nothing of one.
+    r#"
+ALTER TABLE agents ADD COLUMN worktree BLOB; -- amux.v1.MadeWorktree
+"#,
+    // 5: what agents in the sandboxes this host controls used, as each sandbox
     // said over the link to it. Apart from this host's own: a sandbox names its
     // agents itself, so what it says may only ever stand in place of what it
     // said before.

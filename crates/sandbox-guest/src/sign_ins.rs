@@ -8,6 +8,7 @@ use std::process::Command;
 
 use prost::Message as _;
 use serde_json::{Value, json};
+use wire::shared_sign_in::SignIn;
 use wire::{SharedSignIn, SharedValue};
 
 pub(crate) const SIGN_IN: &str = "sign-in/";
@@ -42,35 +43,36 @@ impl Places {
 /// Programs already running keep what they started with, but for Codex and
 /// Git, which look again. With no values at all, nothing is left of any.
 pub fn apply(places: &Places, values: &[SharedValue]) -> io::Result<()> {
-    let mut inside = sign_ins::inside::inside(&held(values));
+    let mut inside = sign_ins::inside::inside(held(values));
     // Agents run as root here. Claude Code refuses root any launch that may
     // come to skip permissions, as every one of amux's may, unless it is told
     // that the machine is a sandbox.
     inside.variables.insert("IS_SANDBOX".into(), "1".into());
     os::fs::create_private_dir(&places.private)?;
     agent_dir::given::write(&places.given(), &inside.variables)?;
-    put(&places.github_token(), inside.github_token.as_deref())?;
+    let token = inside.github_token.as_deref();
+    put(&places.github_token(), token.map(str::as_bytes))?;
     put(&places.codex_auth(), inside.codex_auth.as_deref())
 }
 
-fn held(values: &[SharedValue]) -> BTreeMap<String, String> {
+fn held(values: &[SharedValue]) -> BTreeMap<String, SignIn> {
     values
         .iter()
         .filter_map(|value| {
             let program = value.name.strip_prefix(SIGN_IN)?;
             let sign_in = SharedSignIn::decode(value.value.as_deref()?).ok()?;
-            Some((program.to_owned(), sign_in.secret))
+            Some((program.to_owned(), sign_in.sign_in?))
         })
         .collect()
 }
 
-fn put(path: &Path, contents: Option<&str>) -> io::Result<()> {
+fn put(path: &Path, contents: Option<&[u8]>) -> io::Result<()> {
     match contents {
         Some(contents) => {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            os::fs::write_durably(path, contents.as_bytes())
+            os::fs::write_durably(path, contents)
         }
         None => match std::fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -138,9 +140,9 @@ mod tests {
 
     use super::*;
 
-    fn sign_in(program: &str, secret: &str) -> SharedValue {
+    fn given(program: &str, sign_in: SignIn) -> SharedValue {
         let sign_in = SharedSignIn {
-            secret: secret.to_owned(),
+            sign_in: Some(sign_in),
             ..Default::default()
         };
         SharedValue {
@@ -188,7 +190,7 @@ mod tests {
         )
         .unwrap();
         for token in ["gho_first", "gho_second"] {
-            apply(&places, &[sign_in("github", token)]).unwrap();
+            apply(&places, &[given("github", SignIn::Token(token.to_owned()))]).unwrap();
             let filled = git(&["credential", "fill"]);
             assert!(filled.contains(&format!("password={token}\n")));
         }
@@ -203,8 +205,8 @@ mod tests {
         apply(
             &places,
             &[
-                sign_in("codex", "sk-PLANTED"),
-                sign_in("claude", "sk-PLANTED"),
+                given("codex", SignIn::ApiKey("sk-PLANTED".into())),
+                given("claude", SignIn::ApiKey("sk-PLANTED".into())),
             ],
         )
         .unwrap();

@@ -347,6 +347,7 @@
         "made_at": 1798273466683,
         "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -489,6 +490,7 @@
         "made_at": 1798273466683,
         "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -631,6 +633,7 @@
         "made_at": 1798273466683,
         "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -771,6 +774,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -2341,6 +2345,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Asleep",
+            "ran_out": false,
             "said": "suspended"
           }
         ]
@@ -2601,6 +2606,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -3035,6 +3041,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Asleep",
+            "ran_out": false,
             "said": "cold"
           }
         ]
@@ -3340,6 +3347,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -3860,6 +3868,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -4217,6 +4226,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Asleep",
+            "ran_out": false,
             "said": "suspended"
           }
         ]
@@ -4615,6 +4625,7 @@
             "made_at": 1798273466683,
             "name": "amux-test-1798273462-01010101010101010101010101010101-00000001",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]
@@ -5587,6 +5598,7 @@
         "made_at": 1798273702578,
         "name": "amux-test-1798273462-02020202020202020202020202020202-00000002",
         "power": "Running",
+        "ran_out": false,
         "said": "running"
       }
     }
@@ -5818,6 +5830,7 @@
             "made_at": 1798273702578,
             "name": "amux-test-1798273462-02020202020202020202020202020202-00000002",
             "power": "Running",
+            "ran_out": false,
             "said": "running"
           }
         ]

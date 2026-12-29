@@ -75,7 +75,7 @@ use wire::{
 use crate::describe::{clip, describe_tasks, or_dash};
 use crate::{
     Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
-    Stepped, agent_message_body, agent_message_key, ask_item, serde_pb, unknown,
+    Stepped, agent_message_key, ask_item, serde_pb, unknown,
 };
 #[cfg(any(test, feature = "golden"))]
 use crate::{FixtureInput, codex_input};
@@ -1750,6 +1750,7 @@ impl State {
     /// the turn it begins, or a steer of the turn running.
     fn agent_message_row(&mut self, emit: &mut Emit, envelope: &Envelope, opens: bool) {
         let key = agent_message_key(&envelope.id);
+        let body = self.shared.message_body(envelope);
         self.emit_item(
             emit,
             ItemDraft {
@@ -1758,7 +1759,7 @@ impl State {
                 attachments: crate::shared::attachments(envelope).to_vec(),
                 input_id: envelope.id.clone(),
                 from_person: crate::shared::is_person(envelope.from.as_ref()),
-                body: item_body(codex_item::Kind::AgentMessage(agent_message_body(envelope))),
+                body: item_body(codex_item::Kind::AgentMessage(body)),
                 complete: true,
                 ..Default::default()
             },

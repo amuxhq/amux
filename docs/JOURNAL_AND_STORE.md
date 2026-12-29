@@ -534,6 +534,7 @@ The schema is the text in
 | `review` | An encoded `amux.v1.AgentReview` summarizing the person's review of this agent's working tree; NULL without one |
 | `approvals` | An encoded `amux.v1.AgentApprovals`: what the agent asked its person to allow that takes a key, without the key; NULL for nothing. An own row's is its newest snapshot's, less what `set_approvals` took away since, and a registry write leaves it; a replica copies its origin's |
 | `creating` | Own rows: 1 while a new workspace is still being created for the agent |
+| `worktree` | What the worktree made for the agent got of its checkout (`MadeWorktree`), once it is made |
 | `run_incarnation` | Own rows: the incarnation the current run began at; NULL when not running |
 | `experimental` | What the row says to everyone under each experiment: the wire's `Agent.experimental` map, version to encoded message, which the store never decodes. Held as a message whose one field is that map, so the column holds the entries as the wire encodes them; NULL holds none. A replica's is its origin's, replaced whole by each inventory row whatever this host runs, so a host with an experiment off still stores and serves a peer's entries, and those of versions it has never heard of. An own row's is written by the experiments this host runs (`Sqlite::set_experimental`); a registry write leaves it. See [experiment tables](#experiment-tables) |
 

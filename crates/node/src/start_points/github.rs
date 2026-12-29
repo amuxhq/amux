@@ -8,7 +8,7 @@ use std::time::Duration;
 use reqwest::{Client, RequestBuilder, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use wire::StartPullRequest;
+use wire::{GitHubRepository, StartPullRequest};
 
 /// GitHub's own API.
 pub(crate) const API: &str = "https://api.github.com";
@@ -19,6 +19,8 @@ const WITHIN: Duration = Duration::from_secs(6);
 const EXTRAS_WITHIN: Duration = Duration::from_secs(4);
 /// The most branches GitHub tells of at once.
 const PAGE: usize = 100;
+/// How many pages of a person's repositories are looked through for a name.
+const PAGES: usize = 5;
 /// The merge queue's own branches come and go by themselves.
 const QUEUE: &str = "gh-readonly-queue/";
 
@@ -82,6 +84,15 @@ struct NamedBranch {
 #[derive(Deserialize)]
 struct Commit {
     sha: String,
+}
+
+/// One of those a sign-in can open.
+#[derive(Deserialize)]
+struct Openable {
+    full_name: String,
+    private: bool,
+    /// None for one with nothing in it.
+    pushed_at: Option<jiff::Timestamp>,
 }
 
 /// Something that happened to a branch; the newest comes first.
@@ -239,6 +250,14 @@ struct Asking {
 }
 
 impl Asking {
+    fn new(api: &str, token: Option<String>) -> Result<Self, Trouble> {
+        let client = tls::https().user_agent("amux").timeout(WITHIN).build();
+        match (client, api.parse()) {
+            (Ok(client), Ok(api)) => Ok(Self { client, api, token }),
+            _ => Err(Trouble::Unreached),
+        }
+    }
+
     fn at(&self, path: &[&str], query: &[(&str, &str)]) -> Url {
         let mut url = self.api.clone();
         if let Ok(mut parts) = url.path_segments_mut() {
@@ -315,15 +334,41 @@ impl Asking {
 /// gives it to commit with: it takes no mail and shows nobody the person's
 /// own, and what is committed with it is the account's on GitHub.
 pub(super) async fn committer(api: &str, token: String) -> Option<(String, String)> {
-    let client = tls::https().user_agent("amux").timeout(WITHIN).build();
-    let asking = Asking {
-        client: client.ok()?,
-        api: api.parse().ok()?,
-        token: Some(token),
-    };
+    let asking = Asking::new(api, Some(token)).ok()?;
     let Account { id, login } = asking.get(&["user"], &[]).await.ok()?;
     let email = format!("{id}+{login}@users.noreply.github.com");
     Some((login, email))
+}
+
+/// The repositories `token` can open with `query` in their names, those
+/// pushed to last first. GitHub's own search looks only through everybody's
+/// at once, so a name is looked for in what it lists.
+pub(super) async fn repositories(
+    api: &str,
+    token: String,
+    query: &str,
+) -> Result<Vec<GitHubRepository>, Trouble> {
+    let asking = Asking::new(api, Some(token))?;
+    let query = query.trim().to_lowercase();
+    let pages = if query.is_empty() { 1 } else { PAGES };
+    let pages = (1..=pages).map(|page| {
+        let (asking, page) = (&asking, page.to_string());
+        async move {
+            let asked = [("sort", "pushed"), ("per_page", "100"), ("page", &*page)];
+            asking
+                .get::<Vec<Openable>>(&["user", "repos"], &asked)
+                .await
+        }
+    });
+    let pages = futures_util::future::try_join_all(pages).await?;
+    let named = pages.into_iter().flatten();
+    let named = named.filter(|one| one.full_name.to_lowercase().contains(&query));
+    let found = named.map(|one| GitHubRepository {
+        address: format!("github.com/{}", one.full_name),
+        pushed_at_ms: one.pushed_at.map(jiff::Timestamp::as_millisecond),
+        is_private: one.private,
+    });
+    Ok(found.take(PAGE).collect())
 }
 
 /// Reads `repository` from the GitHub API at `api`, signed in with `token`
@@ -336,11 +381,10 @@ pub(super) async fn read(api: &str, repository: &str, token: Option<String>) -> 
     let Some((owner, name)) = on_github(repository) else {
         return failed(Trouble::Elsewhere);
     };
-    let client = tls::https().user_agent("amux").timeout(WITHIN).build();
-    let (Ok(client), Ok(api)) = (client, api.parse()) else {
-        return failed(Trouble::Unreached);
+    let asking = match Asking::new(api, token) {
+        Ok(asking) => asking,
+        Err(trouble) => return failed(trouble),
     };
-    let asking = Asking { client, api, token };
     let of = |what| ["repos", owner, name, what];
     let (named, activity, pulls) = (of("branches"), of("activity"), of("pulls"));
     let whole = [("per_page", "100")];

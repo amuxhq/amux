@@ -889,13 +889,14 @@ version not above the highest release tag (stable or nightly), a commit that doe
 not descend from that release, a Mac without the Developer ID certificate or
 credential command, or an unreachable Linux build host. Versions only grow, so a
 machine that moves between channels never meets a higher version with less in it.
-It builds all three targets and the desktop apps through Buck2 + `forge` under the
+It builds all four targets and the desktop apps through Buck2 + `forge` under the
 `release` profile (thin LTO, 16 codegen units, line tables on workspace crates),
 as a nightly does, with GitHub's Mac in the release Mac's place:
 
 | Target | Built on | Artifacts |
 | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
+| `aarch64-unknown-linux-gnu` | The same, compiled on x86-64 for ARM | `amux-linux-arm64`, `amux-linux-arm64.debug` |
 | `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
 | `aarch64-apple-darwin` | Release Mac (dependencies cached in `forge` and shared with the Mac app, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
 | The Windows app, x64 and Arm64 | Build host (`//crates/desk-app:desk-app-bin` for `windows-shipping-release` and `windows-arm64-shipping-release`) | `Amux-<version>-x64.exe`, `Amux-<version>-arm64.exe`, a `.pdb` for each |
@@ -952,8 +953,8 @@ install puts beside `amux.exe`. It is restamped, checksummed and recorded in
 the tag like the main binaries, and a deploy names it in the manifest beside
 the Windows binary.
 
-Each binary's symbols are published beside it: `amux-linux-x86_64.debug`
-(found through the binary's GNU debuglink), `amux-macos-arm64.dSYM.zip`
+Each binary's symbols are published beside it: `amux-linux-x86_64.debug` and
+`amux-linux-arm64.debug` (found through the binary's GNU debuglink), `amux-macos-arm64.dSYM.zip`
 (matched by Mach-O UUID), `amux-windows-x86_64.pdb` (and
 `amux-launch-windows-x86_64.pdb`) and the Mac app's `Amux-<version>.dSYM.zip`,
 about 50 MB that no install downloads. `just crash` reads a crash report back
@@ -1231,6 +1232,8 @@ one entry per target triple, and one signature over all of it.
   shape, a forward fix otherwise.
 - A nightly promoted to stable keeps its version, so a machine on nightly that
   runs it already has nothing to install when it moves to stable.
+- A Mac reads the ARM Linux entry too: it is the amux that goes into the
+  sandboxes it holds ([Sandboxes on a Mac](MAC_SANDBOXES.md#amux-in-new-machines)).
 - Three kinds of entry are for no machine: the disk image
   (`aarch64-apple-darwin/amux-mac-dmg`) and the install scripts (`install.sh`,
   `install.ps1`). They are named so that the signature covers everything a

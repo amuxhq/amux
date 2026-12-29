@@ -13,7 +13,7 @@ use link_layer::trust::{Role, Starter};
 use prost::Message as _;
 use wire::sandbox_config::Work;
 use wire::{
-    ErrorCode, SandboxConfig, SandboxRepository, SandboxStarter, SharedChat, SharedDevice,
+    ErrorCode, Kind, SandboxConfig, SandboxRepository, SandboxStarter, SharedChat, SharedDevice,
     SharedRepository, SharedSandbox, StartTaskRequest, StartTaskResponse,
 };
 
@@ -34,6 +34,44 @@ const TASKS: &str = "sandbox-tasks";
 
 pub(super) fn invalid(said: impl Into<String>) -> wire::Error {
     wire_error(ErrorCode::InvalidArgument, said)
+}
+
+/// The message `agent` is started with, drawn as its own chat will once there
+/// is one. None where it has a picture or a file: those are the sandbox's to
+/// show, and it has them only then.
+fn first_message(
+    agent: &wire::CreateAgentRequest,
+    from_person: bool,
+    at_ms: i64,
+) -> Option<wire::Item> {
+    let first = agent.initial_prompt.as_ref()?;
+    let prompt = first.prompt.as_ref()?;
+    if !prompt.attachments.is_empty() {
+        return None;
+    }
+    let provider = wire::agents::own_provider(&agent.provider)?;
+    let body = match provider.kind {
+        Kind::Claude => wire::ClaudeItem {
+            kind: Some(wire::claude_item::Kind::Prompt(wire::Prompt::default())),
+        }
+        .encode_to_vec(),
+        _ => wire::CodexItem {
+            kind: Some(wire::codex_item::Kind::Prompt(wire::Prompt::default())),
+        }
+        .encode_to_vec(),
+    };
+    Some(wire::Item {
+        key: "first".to_owned(),
+        order: 1,
+        revision: 1,
+        input_id: first.input_id.clone(),
+        text: prompt.text.clone(),
+        kind: provider.kind as i32,
+        body,
+        at_ms,
+        from_person,
+        ..wire::Item::default()
+    })
 }
 
 impl ProfileRuntime {
@@ -138,6 +176,7 @@ impl ProfileRuntime {
             ..SharedSandbox::default()
         };
         let settings = agent.settings.clone();
+        let first = first_message(&agent, starter.is_none(), self.clock_now());
         let is_first = self
             .shared()
             .read(|list| sets_up_first(list, &sandbox.repository));
@@ -152,7 +191,7 @@ impl ProfileRuntime {
             ..SandboxConfig::default()
         };
         self.remember_provider(&asked.repository, provider_id)?;
-        let mut agent = self.make_sandbox(id, sandbox, task).await?;
+        let mut agent = self.make_sandbox(id, sandbox, task, first).await?;
         if let Some(agent) = &mut agent {
             agent.status.get_or_insert_default().settings = settings;
         }
@@ -161,12 +200,13 @@ impl ProfileRuntime {
 
     /// Writes down everything a new sandbox needs: `sandbox` for the list,
     /// but for its key, and what it is to be handed, `task`. Answers its chat
-    /// as it is listed here from now on.
+    /// as it is listed here from now on, opening with the message `first`.
     pub(super) async fn make_sandbox(
         &self,
         id: HostId,
         sandbox: SharedSandbox,
         task: SandboxConfig,
+        first: Option<wire::Item>,
     ) -> Result<Option<wire::Agent>, wire::Error> {
         let failed = |error: &dyn std::fmt::Display| {
             wire_error(ErrorCode::Internal, format!("starting a sandbox: {error}"))
@@ -230,7 +270,15 @@ impl ProfileRuntime {
             ..chat
         });
         if let Some(chat) = chat.clone() {
-            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(chat))).await?;
+            pairing::ask(
+                &*edge,
+                ClientRequest::AwaitChat {
+                    chat: Box::new(chat),
+                    first: first.map(Box::new),
+                    filed: false,
+                },
+            )
+            .await?;
         }
         // Last: once it is in the list, it is looked after.
         self.keep_sandbox(id, &sandbox)?;

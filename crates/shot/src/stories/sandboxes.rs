@@ -113,7 +113,8 @@ pub fn left_over(theme: Theme) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::all_well);
     let laptop = seen.w.machine("laptop");
     seen.w.pair(seen.here, laptop);
-    seen.here.sandboxes(|at| at.left_over(laptop.host_id()));
+    seen.w.nobody_said_whose(seen.here, laptop);
+    seen.here.sandboxes(Sandboxes::left_over);
     seen.w.settle();
     seen.press('w');
     seen.into()

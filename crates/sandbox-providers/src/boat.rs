@@ -9,7 +9,7 @@ use reqwest::{Client, Method, RequestBuilder};
 use sandbox_core::device::Ms;
 use sandbox_core::provider::{
     Account, Allowance, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
+    Plan, Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -24,7 +24,10 @@ const API: &str = "https://boat.dev/api/v1";
 /// on: the most a trial allows, and what a machine that lost its daemon costs
 /// at most.
 const DEADLINE: Duration = Duration::from_secs(2 * 60 * 60);
-const IDLE: Duration = Duration::from_secs(2 * 60);
+/// Longer than at a provider that wakes one as it was within seconds: boat is
+/// slow to wake one that slept long, and what was running there is lost about
+/// ten minutes into its sleep.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 /// Not promised: boat may let a stopped machine go sooner.
 const MEMORY: Duration = Duration::from_secs(10 * 60);
 /// boat keeps a stopped machine's disk for at least fourteen days.
@@ -139,6 +142,25 @@ impl Boat {
         Ok(found.into_iter().find_map(Sandbox::machine))
     }
 
+    /// Why boat would not start one. A size its plan has not says nothing of
+    /// the next, and its refusal does not say which plan that is.
+    async fn refuses(&self, refused: Refused) -> ProviderError {
+        let too_large = [
+            "machine_class_plan_required",
+            "trial_machine_class_not_allowed",
+        ];
+        if !too_large.contains(&code(&refused)) {
+            return error(refused);
+        }
+        let dollars = self.limits().await.ok().and_then(|it| it.dollars());
+        ProviderError::Refused {
+            said: refused.text("message").to_owned(),
+            plan: Some(Plan {
+                dollars: dollars.map(|it| it as u32),
+            }),
+        }
+    }
+
     async fn stop_whole(&self, id: &str) -> Result<(), ProviderError> {
         // Not exact, a stop leaves out what was written through memory, as
         // SQLite writes.
@@ -173,12 +195,22 @@ struct User {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Limits {
-    #[serde(default)]
+    /// `trial` before anything was paid.
+    sandbox_plan_key: Option<String>,
     sandbox_plan_dollars: Option<f64>,
     #[serde(default)]
     plan_included: Option<Included>,
     #[serde(default)]
     machine_types: Vec<MachineType>,
+}
+
+impl Limits {
+    /// What the plan costs a month, where the account pays for one.
+    fn dollars(&self) -> Option<f64> {
+        let is_trial = self.sandbox_plan_key.as_deref() == Some("trial");
+        self.sandbox_plan_dollars
+            .filter(|dollars| *dollars > 0.0 && !is_trial)
+    }
 }
 
 #[derive(Deserialize)]
@@ -278,6 +310,7 @@ impl Sandbox {
             id: MachineRef(self.id),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: ms(self.stopped_at.as_deref()),
+            ran_out: false,
             said: self.error.unwrap_or(self.state),
         })
     }
@@ -321,7 +354,7 @@ fn error(refused: Refused) -> ProviderError {
         }
         (429, "limit_reached" | "member_limit_reached") => ProviderError::TooManyAwake { said },
         (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
-        (400 | 422, _) => ProviderError::Refused { said },
+        (400 | 422, _) => ProviderError::Refused { said, plan: None },
         _ => {
             let details = &refused.body["error"]["details"];
             let within = [&details["retryAfterSeconds"], &details["retryAfter"]];
@@ -396,6 +429,7 @@ impl SandboxProvider for Boat {
     async fn usage(&self, since: Since) -> Result<Usage, ProviderError> {
         let limits = self.limits().await?;
         let [today, week, month] = since.each(|from| self.spent(from));
+        let plan = limits.dollars().map(|cost| format!("${cost} plan"));
         let left = limits.plan_included.and_then(|has| {
             Some(Allowance {
                 hours_left: has.vm_hours_remaining,
@@ -404,9 +438,7 @@ impl SandboxProvider for Boat {
             })
         });
         Ok(Usage {
-            plan: limits
-                .sandbox_plan_dollars
-                .map(|cost| format!("${cost} plan")),
+            plan,
             spent: [Some(today.await?), Some(week.await?), Some(month.await?)],
             is_reckoned: false,
             left,
@@ -466,7 +498,7 @@ impl SandboxProvider for Boat {
                 let there = self.named(name).await?;
                 return there.ok_or_else(|| ProviderError::busy("it is being made"));
             }
-            Err(refused) => return Err(error(refused)),
+            Err(refused) => return Err(self.refuses(refused).await),
         };
         if matches!(from, From::Copy(_)) {
             // For whoever looks at boat's own page. Nothing here reads it.
@@ -483,6 +515,7 @@ impl SandboxProvider for Boat {
             id: MachineRef(made.sandbox.id),
             made_at: ms(made.sandbox.created_at.as_deref()),
             asleep_since: None,
+            ran_out: false,
             said: made.sandbox.state,
         })
     }
@@ -509,7 +542,8 @@ impl SandboxProvider for Boat {
             {
                 Ok(())
             }
-            other => other.map_err(error),
+            Err(refused) => Err(self.refuses(refused).await),
+            Ok(()) => Ok(()),
         }
     }
 

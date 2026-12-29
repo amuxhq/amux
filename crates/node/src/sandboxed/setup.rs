@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 use daemon_core::payload::{Push, Pushed};
 use daemon_core::workspaces::StartFrom;
 use prost::Message as _;
-use sandbox_guest::disk::{self, Secret};
 use sandbox_guest::files;
 use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
+use sandbox_guest::secrets::{self, Secret};
 use sha2::{Digest as _, Sha256};
 use wire::set_up_outcome::Of as Came;
 use wire::{
@@ -63,40 +63,29 @@ fn cannot(said: impl Into<String>) -> wire::Error {
 /// Whether the file at `path` was left as the branch has it, so that nothing
 /// of the person's was put there. One that was put is another matter whatever
 /// Git says of it now: what sets the repository up may have added it.
-pub(super) fn was_left(root: &Path, folder: &Path, path: &str) -> bool {
+fn was_left(root: &Path, folder: &Path, path: &str) -> bool {
     files::was_put(&super::places(root), path).is_ok_and(|was_put| !was_put)
         && scripts::is_the_branchs(folder, path).unwrap_or(false)
 }
 
-/// Every secret this sandbox was given, but for the files `was_left` says
-/// were never put here, and for what its repository has in it at `revision`
-/// for anybody to read.
-pub(super) fn secrets(
-    config: &SandboxConfig,
-    folder: &Path,
-    revision: &str,
-    was_left: impl Fn(&str) -> bool,
-) -> Vec<Secret> {
-    let repository = config.repository.as_ref();
-    let address = repository.map_or("", |repository| &repository.address);
-    let mut secrets = disk::secrets(&config.values, address, was_left, |value| {
-        scripts::has(folder, revision, value)
-    });
-    if let Some(cloud) = &config.cloud {
-        secrets.push(Secret {
-            name: "the sandbox's own sign-in".into(),
-            value: cloud.token.clone().into_bytes(),
-        });
-    }
-    secrets
-}
-
 impl Sandboxed {
-    /// What of its person's may not leave this machine.
+    /// What of its person's may not leave this machine: every secret it was
+    /// given, but for the files that were never put here, and for what its
+    /// repository has in it for anybody to read.
     fn secrets(&self, config: &SandboxConfig, folder: &Path) -> Vec<Secret> {
-        secrets(config, folder, "HEAD", |path| {
-            was_left(&self.root, folder, path)
-        })
+        let repository = config.repository.as_ref();
+        let address = repository.map_or("", |repository| &repository.address);
+        let was_left = |path: &str| was_left(&self.root, folder, path);
+        let mut secrets = secrets::secrets(&config.values, address, was_left, |value| {
+            scripts::has(folder, "HEAD", value)
+        });
+        if let Some(cloud) = &config.cloud {
+            secrets.push(Secret {
+                name: "the sandbox's own sign-in".into(),
+                value: cloud.token.clone().into_bytes(),
+            });
+        }
+        secrets
     }
 
     fn keep_part(&self, change: impl FnOnce(&mut SetUpKept)) -> Result<(), String> {
@@ -121,7 +110,7 @@ impl Sandboxed {
     /// `said` as it may leave this machine.
     fn told(&self, folder: &Path, said: &str) -> String {
         let config = self.config.lock().unwrap().clone();
-        let mut told = disk::without(said, &self.secrets(&config, folder));
+        let mut told = secrets::without(said, &self.secrets(&config, folder));
         if memory::ran_out() {
             told.push_str("\n\nThis machine ran out of memory, and what used most was ended.");
         }
@@ -129,7 +118,9 @@ impl Sandboxed {
     }
 
     /// Sets the repository up on this clean machine and keeps what came of it,
-    /// unless it did or is at it.
+    /// unless it did or is at it. One that never got as far as the script has
+    /// nothing to say of it: its step says that it failed, and another machine
+    /// tries.
     pub(super) fn makes_copy(self: &Arc<Self>, known: Option<SetUpScript>) {
         let done = self.part.lock().unwrap().outcome.is_some();
         if done || self.trying.swap(true, Ordering::Relaxed) {
@@ -146,9 +137,15 @@ impl Sandboxed {
         // A thread of its own: it may take half an hour, and the daemon does
         // not wait for it to stop.
         std::thread::spawn(move || {
-            let ran = sandboxed
-                .has_repository()
-                .and_then(|folder| sandboxed.runs_once(&folder, known));
+            let folder = match sandboxed.has_repository() {
+                Ok(folder) => folder,
+                Err(why) => {
+                    tracing::warn!(why, "the clean machine has no repository");
+                    sandboxed.at_step(SandboxStep::Failed, why);
+                    return;
+                }
+            };
+            let ran = sandboxed.runs_once(&folder, known);
             let outcome = SetUpOutcome {
                 of: Some(ran.map_or_else(Came::Failed, Came::Ran)),
             };
@@ -169,8 +166,8 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.prepare(repository)?;
-        let folder = work::check_out_alone(&work_folder(), repository)
-            .map_err(|said| disk::without(&said, &self.secrets(&config, &self.root)))?;
+        let folder = work::check_out_alone(&work_folder(), repository, &*self.clock)
+            .map_err(|said| secrets::without(&said, &self.secrets(&config, &self.root)))?;
         self.put_files(&config)?;
         Ok(folder)
     }
@@ -377,6 +374,7 @@ impl Sandboxed {
                 agent_id: agent.clone(),
                 script,
                 summary,
+                ..SetUpProposal::default()
             });
         })
         .map_err(cannot)?;
@@ -436,7 +434,7 @@ impl Sandboxed {
 }
 
 /// The repository's default branch as it was fetched.
-pub(super) const DEFAULT_BRANCH: &str = "refs/remotes/origin/HEAD";
+const DEFAULT_BRANCH: &str = "refs/remotes/origin/HEAD";
 
 /// Whether the repository in `folder` has a script on its default branch, and
 /// so changes it through Git. Not what is checked out: an agent whose person

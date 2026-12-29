@@ -17,12 +17,15 @@ and profiles are in use, and a change reaches them without a reset.
 `just proto-compat` runs `buf lint`; its breaking check stays off until 0.11.0
 is tagged.
 
-From 0.11.0 on, five things are promises (`proto/amux/v1/README.md`,
+Profiles that are stored migrate already. From 0.11.0 on, five things are
+promises (`proto/amux/v1/README.md`,
 `docs/WIRE.md`, `docs/JOURNAL_AND_STORE.md`, `crates/node/tests/upgrade.rs`,
 and `crates/amux/src/main.rs`'s command-line test): `amux.v1` wire schemas,
 store migrations, on-disk profile files, config keys, and self-invoked CLI
 commands (`amux supervise`, `amux daemon`, `amux relay`, `amux vmd`, `--config`,
-`amux internal mcp`/`ssh-add`/`ssh-link`/`browser`, and `amux-launch` with
+`amux internal mcp`/`ssh-add`/`ssh-link`/`browser`, `amux internal sandbox
+apply`/`whose`/`clean`, `amux setup sandboxes` with `--begin`/`--update`/`--off`
+and the word `granted` it answers, and `amux-launch` with
 `AMUX_LAUNCH_LINEAGE`/`AMUX_LAUNCH_RESTART`). Experiments (`amux.experimental`,
 `exp_*` store tables, `[experiments.<name>]`, registry in
 `crates/settings/src/experiments.rs`) stay exempt.

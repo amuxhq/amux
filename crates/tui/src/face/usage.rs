@@ -170,7 +170,7 @@ fn sandboxes(doc: &mut Doc, charges: &SandboxCharges, now_ms: i64) {
             Charged::Hours(hours) => {
                 let words = Words {
                     window: "This month".to_owned(),
-                    left: format!("{} left", hours.left),
+                    left: hours.left.to_lowercase(),
                     resets: local_time(hours.renews_at_ms)
                         .map(|at| format!("resets {}", at.strftime("%-d %b"))),
                     under: pace_words(&hours.window, now_ms).or(Some(hours.of.clone())),

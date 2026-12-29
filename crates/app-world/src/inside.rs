@@ -382,6 +382,7 @@ impl Inside {
         self.connect(a, b);
         let calls = [(a, b), (b, a)].map(|(here, there)| {
             let id = self.devices[there].shell.id;
+            self.says_whose(here, there, Some(true));
             let shown = self.devices[there].shown();
             let trust = TrustChange::Pair {
                 host: uuid::Uuid::from_bytes(id.0),
@@ -398,6 +399,19 @@ impl Inside {
         });
         self.heard_net();
         calls
+    }
+
+    /// What the person said on `here` of whose device `there` is.
+    pub(crate) fn says_whose(&mut self, here: usize, there: usize, yours: Option<bool>) {
+        let there = self.devices[there].shell.id;
+        let said = {
+            let mut said = self.devices[here].shell.said_yours.borrow_mut();
+            said.remove(&there);
+            said.extend(yours.map(|yours| (there, yours)));
+            said.clone()
+        };
+        let said = daemon_core::Input::SaidYours { devices: said };
+        self.net.feed(here, said);
     }
 
     /// How a call the world itself made ended.

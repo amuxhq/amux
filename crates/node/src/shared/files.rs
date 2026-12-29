@@ -1,61 +1,122 @@
-//! The files a repository needs and Git does not have: found in this
-//! computer's checkout of it, offered to its person, and those they pick kept
-//! for its sandboxes.
+//! The files a person gives their sandboxes. Those a repository needs and Git
+//! does not have are found in this computer's checkout of it, offered to its
+//! person, and those they pick kept for its sandboxes. What they tell every
+//! agent, and their skills, are for all of them.
 //!
 //! Only names are offered. What is in a file is read when its person has
 //! picked it.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use daemon_core::workspaces::needs::held_back;
 use prost::Message as _;
-use sandbox_guest::files::file_name;
+use sandbox_guest::files::{INSTRUCTIONS, SKILL, file_name};
 use sandbox_guest::scripts::{asked_for, is_tracked, submodule_of};
 use shared_values::List;
-use wire::{ErrorCode, FindFilesResponse, FoundFile, SharedFile};
+use wire::shared_file_name::Name;
+use wire::{
+    ErrorCode, FindFilesResponse, FoundFile, PersonalStatus, SharedFile, SharedFileName,
+    SharedFileStatus, SharedSkill, SkillFile,
+};
 
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::workspaces::needs::needed;
 
 /// The most offered: a repository with more is asking for something else.
 const MOST: usize = 50;
 
-/// The files offered, in any folder of a checkout, and why one starts
-/// unpicked. An agent reads all its sandbox holds, and a mistake with what
-/// opens production reaches real people. `.env.local` and `.env.test.local`
-/// are kinds of `.env`, and so for each name.
-const OFFERED: [(&str, &str); 3] = [
-    (".env", ""),
-    (".dev.vars", ""),
-    ("config/master.key", "Can open production credentials"),
-];
+/// Opens what a repository keeps encrypted in Git, so it is offered whether
+/// the project says that it needs it or not.
+const MASTER_KEY: &str = "config/master.key";
 
-/// Kinds that hold no values: they are in Git already, or belong there.
-const TEMPLATES: [&str; 5] = ["example", "sample", "template", "tpl", "dist"];
-const PRODUCTION: [&str; 2] = ["production", "prod"];
-const LOOKS_LIKE_PRODUCTION: &str = "Looks like production";
-
-/// Whether the file at `path` is worth offering, and why it starts unpicked.
-fn offered(path: &str) -> Option<&'static str> {
-    OFFERED.into_iter().find_map(|(name, because)| {
-        let (folders, kinds) = path.rsplit_once(name)?;
-        let named = folders.is_empty() || folders.ends_with('/');
-        let kinds = match kinds {
-            "" => "",
-            kinds => kinds.strip_prefix('.').filter(|it| !it.contains('/'))?,
-        };
-        let is = |names: &[&str]| kinds.split('.').any(|kind| names.contains(&kind));
-        (named && !is(&TEMPLATES)).then(|| match is(&PRODUCTION) {
-            true => LOOKS_LIKE_PRODUCTION,
-            false => because,
+/// The files kept for the repository at `repository`.
+pub fn files_of(list: &List, repository: &str) -> Vec<SharedFileStatus> {
+    let prefix = file_name(repository, "");
+    let files = list.under(&prefix);
+    files
+        .map(|(path, stamp, value)| SharedFileStatus {
+            path: path.to_owned(),
+            changed_at_ms: stamp.at_ms,
+            from_agent: SharedFile::decode(value).is_ok_and(|file| file.from_agent),
+            in_git: false,
         })
+        .collect()
+}
+
+/// What the person tells every agent, and their skills.
+pub fn personal(list: &List) -> PersonalStatus {
+    let instructions = list.entry(INSTRUCTIONS).filter(|it| it.value.is_some());
+    let mut skills: BTreeMap<&str, SharedSkill> = BTreeMap::new();
+    for (name, _, value) in list.under(SKILL) {
+        let (Some((skill, path)), Ok(file)) = (name.split_once("//"), SharedFile::decode(value))
+        else {
+            continue;
+        };
+        let known = skills.entry(skill).or_insert_with(|| SharedSkill {
+            name: skill.to_owned(),
+            ..SharedSkill::default()
+        });
+        known.files += 1;
+        known.scripts += u32::from(file.executable);
+        if path == "SKILL.md" {
+            known.description = described(&String::from_utf8_lossy(&file.contents));
+        }
+    }
+    PersonalStatus {
+        has_instructions: instructions.is_some(),
+        changed_at_ms: instructions.map_or(0, |it| it.stamp.at_ms),
+        skills: skills.into_values().collect(),
+    }
+}
+
+/// What a skill says it is for, from the head of its `SKILL.md`; empty where
+/// it says nothing.
+fn described(skill: &str) -> String {
+    let mut lines = skill.lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return String::new();
+    }
+    let head = lines.take_while(|line| line.trim_end() != "---");
+    let mut head = head.skip_while(|line| !line.starts_with("description:"));
+    let Some(first) = head.next() else {
+        return String::new();
+    };
+    let first = first["description:".len()..].trim();
+    // `>` and `|` say that the text is on the lines below, further in.
+    let first = first.trim_start_matches(['>', '|', '-', '+']);
+    let more = head.take_while(|line| line.starts_with([' ', '\t']) || line.is_empty());
+    let parts = std::iter::once(first).chain(more.map(str::trim));
+    let said: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    said.join(" ").trim_matches(['"', '\'']).to_owned()
+}
+
+/// The name on the list of the file a client calls `name`.
+fn listed_as(name: Option<SharedFileName>) -> Result<String, wire::Error> {
+    let name = name.and_then(|name| name.name);
+    let name = name.ok_or_else(|| wire_error(ErrorCode::InvalidArgument, "which file"))?;
+    Ok(match name {
+        Name::File(file) => {
+            can_keep_for(&file.repository)?;
+            file_name(&file.repository, inside(&file.path)?)
+        }
+        Name::Instructions(_) => INSTRUCTIONS.to_owned(),
+        Name::Skill(SkillFile { skill, path }) => {
+            format!("{}{}", skill_name(&skill)?, inside(&path)?)
+        }
     })
 }
 
-/// The paths of the files kept for the repository at `repository`.
-pub fn file_paths(list: &List, repository: &str) -> Vec<String> {
-    list.under(&file_name(repository, ""))
-        .map(|(path, ..)| path.to_owned())
-        .collect()
+/// What the names of all the files of `skill` begin with.
+fn skill_name(skill: &str) -> Result<String, wire::Error> {
+    match inside(skill)?.contains('/') {
+        false => Ok(format!("{SKILL}{skill}//")),
+        true => Err(wire_error(
+            ErrorCode::InvalidArgument,
+            "a skill's name is one word",
+        )),
+    }
 }
 
 /// `path` when it names a file inside a repository that is not Git's own.
@@ -68,7 +129,7 @@ fn inside(path: &str) -> Result<&str, wire::Error> {
     plain.then_some(path).ok_or_else(|| {
         wire_error(
             ErrorCode::InvalidArgument,
-            "a file is named by its path inside the repository",
+            "a file is named by its path inside the repository or the skill",
         )
     })
 }
@@ -97,20 +158,24 @@ fn refuses(root: &Path, path: &str) -> std::io::Result<Option<String>> {
 
 /// What is in the file at `path` of the checkout at `root`, when it may be
 /// shared.
-fn read(root: &Path, path: &str) -> Result<Vec<u8>, wire::Error> {
+fn read(root: &Path, path: &str) -> Result<SharedFile, wire::Error> {
     let refused = refuses(root, path);
     let refused = refused.map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
     if let Some(said) = refused {
         return Err(wire_error(ErrorCode::FailedPrecondition, said));
     }
-    let contents = std::fs::read(root.join(path))
-        .map_err(|error| wire_error(ErrorCode::NotFound, format!("{path}: {error}")))?;
-    let file = SharedFile { contents };
+    let missing = |error| wire_error(ErrorCode::NotFound, format!("{path}: {error}"));
+    let at = root.join(path);
+    let file = SharedFile {
+        contents: std::fs::read(&at).map_err(missing)?,
+        executable: os::fs::has_execute_bit(&at.metadata().map_err(missing)?),
+        from_agent: false,
+    };
     if file.encoded_len() > shared_values::MAX_VALUE {
         let said = format!("{path} is too large to share: 64 KB is the most");
         return Err(wire_error(ErrorCode::InvalidArgument, said));
     }
-    Ok(file.contents)
+    Ok(file)
 }
 
 /// The file a person picked at `path`, which may be anywhere on this
@@ -138,34 +203,24 @@ fn picked(root: &Path, path: &str) -> Result<FoundFile, wire::Error> {
     })
 }
 
-/// The files under `root` worth offering that Git does not have. Looks into no
-/// folder Git ignores: those are full of other people's packages.
+/// The files the checkout at `root` has that its sandboxes could start with:
+/// those a new worktree of it gets, but what looks like production starts
+/// unpicked.
 fn find(root: &Path) -> Vec<FoundFile> {
-    let listed = |args: &[&str]| {
-        let mut git = std::process::Command::new(git_facts::program());
-        git.arg("-C").arg(root).args(["ls-files", "-z", "--others"]);
-        let output = git.args(args).stdin(std::process::Stdio::null()).output();
-        let output = output.map(|output| output.stdout).unwrap_or_default();
-        String::from_utf8_lossy(&output).into_owned()
-    };
-    let ignored = listed(&["--ignored", "--exclude-standard", "--directory"]);
-    let untracked = listed(&["--exclude-standard"]);
-    let mut found: Vec<FoundFile> = [ignored, untracked]
-        .iter()
-        .flat_map(|paths| paths.split_terminator('\0'))
-        .filter_map(|path| Some((path, offered(path)?)))
-        .filter(|(path, _)| root.join(path).is_file())
-        // One picked from the start would have all the others refused with it.
-        .filter(|(path, _)| matches!(refuses(root, path), Ok(None)))
-        .map(|(path, because)| FoundFile {
-            path: path.to_owned(),
-            unpicked_because: because.to_owned(),
-        })
-        .collect();
-    found.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut found = needed(root).unwrap_or_default();
+    found.push(MASTER_KEY.to_owned());
+    found.sort();
     found.dedup();
+    found.retain(|path| {
+        // One picked from the start would have all the others refused with it.
+        root.join(path).is_file() && matches!(refuses(root, path), Ok(None))
+    });
     found.truncate(MOST);
-    found
+    let offered = |path: String| FoundFile {
+        unpicked_because: held_back(&path).unwrap_or_default().to_owned(),
+        path,
+    };
+    found.into_iter().map(offered).collect()
 }
 
 /// Refuses a repository no file can be kept for: `//` in a name is where the
@@ -249,35 +304,70 @@ impl ProfileRuntime {
             inside(path)?;
         }
         let read = os::task::aside(move || {
-            let read = |path: String| read(&root, &path).map(|contents| (path, contents));
+            let read = |path: String| read(&root, &path).map(|file| (path, file));
             paths.into_iter().map(read).collect::<Result<Vec<_>, _>>()
         });
         let read = read
             .await
             .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??;
-        for (path, contents) in read {
-            self.set_file(repository, &path, Some(contents))?;
+        for (path, file) in read {
+            self.keep_file(&file_name(repository, &path), &file)?;
         }
         Ok(())
     }
 
-    /// Keeps `contents` as the file at `path` for the sandboxes of
-    /// `repository`, or keeps none.
-    pub(crate) fn set_file(
+    fn keep_file(&self, name: &str, file: &SharedFile) -> Result<(), wire::Error> {
+        let kept = self.shared().set(name, file.encode_to_vec());
+        kept.map(drop).map_err(|error| error.to_wire())
+    }
+
+    pub(crate) fn read_shared_file(
         &self,
-        repository: &str,
-        path: &str,
-        contents: Option<Vec<u8>>,
+        name: Option<SharedFileName>,
+    ) -> Result<SharedFile, wire::Error> {
+        let name = listed_as(name)?;
+        let file = self.shared().read(|list| {
+            let held = list.get(&name)?;
+            SharedFile::decode(held).ok()
+        });
+        file.ok_or_else(|| wire_error(ErrorCode::NotFound, "there is no such file"))
+    }
+
+    /// Keeps a file as its person wrote it.
+    pub(crate) fn save_shared_file(
+        &self,
+        name: Option<SharedFileName>,
+        contents: Vec<u8>,
+        executable: bool,
     ) -> Result<(), wire::Error> {
-        can_keep_for(repository)?;
-        let name = file_name(repository, inside(path)?);
-        let kept = match contents {
-            Some(contents) => self
-                .shared()
-                .set(&name, SharedFile { contents }.encode_to_vec()),
-            None => self.shared().delete(&name),
+        let file = SharedFile {
+            contents,
+            executable,
+            from_agent: false,
         };
-        kept.map(|_| ()).map_err(|error| error.to_wire())
+        self.keep_file(&listed_as(name)?, &file)
+    }
+
+    /// Takes a file away, or all of a skill where only that is named.
+    pub(crate) fn forget_shared_file(
+        &self,
+        name: Option<SharedFileName>,
+    ) -> Result<(), wire::Error> {
+        let names = match name.as_ref().and_then(|name| name.name.as_ref()) {
+            Some(Name::Skill(SkillFile { skill, path })) if path.is_empty() => {
+                let prefix = skill_name(skill)?;
+                self.shared().read(|list| {
+                    let files = list.under(&prefix);
+                    files.map(|(path, ..)| format!("{prefix}{path}")).collect()
+                })
+            }
+            _ => vec![listed_as(name)?],
+        };
+        for name in names {
+            let gone = self.shared().delete(&name);
+            gone.map_err(|error| error.to_wire())?;
+        }
+        Ok(())
     }
 }
 
@@ -286,30 +376,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn production_starts_unpicked_and_templates_are_not_offered() {
-        let opens = Some("Can open production credentials");
-        for (path, expected) in [
-            (".env", Some("")),
-            ("apps/web/.env.local", Some("")),
-            (".env.development.local", Some("")),
-            (".env.production", Some(LOOKS_LIKE_PRODUCTION)),
-            ("api/.env.prod.local", Some(LOOKS_LIKE_PRODUCTION)),
-            (".dev.vars", Some("")),
-            ("worker/.dev.vars.staging", Some("")),
-            (".dev.vars.production", Some(LOOKS_LIKE_PRODUCTION)),
-            ("config/master.key", opens),
-            ("shop/config/master.key", opens),
-            ("master.key", None),
-            ("myconfig/master.key", None),
-            (".env.example", None),
-            (".env.local.sample", None),
-            (".envrc", None),
-            ("env", None),
-            (".environment", None),
-            (".env/settings", None),
+    fn a_skill_says_what_it_is_for_in_the_head_of_its_text() {
+        for (skill, expected) in [
+            (
+                "---\nname: ship\ndescription: \"Ship it: now\"\n---\n# Ship",
+                "Ship it: now",
+            ),
+            (
+                "---\ndescription: >-\n  Ship it\n  now\nname: ship\n---\n",
+                "Ship it now",
+            ),
+            ("---\nname: ship\n---\ndescription: not this", ""),
+            ("# Ship\ndescription: nor this", ""),
         ] {
-            assert_eq!(offered(path), expected, "{path}");
+            assert_eq!(described(skill), expected, "{skill}");
         }
+    }
+
+    #[test]
+    fn a_file_is_named_by_its_path_inside_the_repository() {
         for path in [
             "",
             "/etc/passwd",

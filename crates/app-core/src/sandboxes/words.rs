@@ -228,6 +228,7 @@ pub(super) fn stopped(
         SandboxTrouble::Unspecified
         | SandboxTrouble::SetUpFailed
         | SandboxTrouble::OutOfMemory
+        | SandboxTrouble::EndedForMemory
         | SandboxTrouble::DiskNearlyFull => return None,
     };
     Some((by, words))
@@ -237,10 +238,27 @@ pub(super) fn refused(provider: &str) -> String {
     format!("{provider} won’t start this sandbox.")
 }
 
+/// A price names a plan as a provider's own page does; without one it is
+/// whichever they have.
+pub(super) fn plan_lacks(
+    provider: &str,
+    plan: &wire::SandboxPlan,
+    size: &wire::SandboxSize,
+) -> String {
+    let gb = size.memory_gb;
+    match plan.dollars {
+        Some(dollars) => format!("{provider}’s ${dollars} plan doesn’t have {gb} GB machines."),
+        None => format!("Your {provider} plan doesn’t have {gb} GB machines."),
+    }
+}
+
 /// The size to have instead of one that was refused.
 pub(super) fn smaller(size: &wire::SandboxSize) -> String {
     format!("Use {} GB Instead", size.memory_gb)
 }
+
+pub(super) const ENDED_FOR_MEMORY: &str = "This sandbox ran out of memory and started again.";
+pub(super) const LOST_WHAT_RAN: &str = "Its files are here. What was running isn’t.";
 
 pub(super) const NEVER_ANSWERED: &str =
     "This sandbox started but didn’t answer, so amux stopped it.";

@@ -64,6 +64,9 @@ message VirtualMachine {
   // Why its last start failed. Empty when it did not.
   string problem = 5;
   int64 made_at_ms = 6;
+  // The server ended it for want of memory since it last slept, so what ran in
+  // it is gone.
+  bool ran_out_of_memory = 7;
 }
 
 message DescribeMachinesRequest {}

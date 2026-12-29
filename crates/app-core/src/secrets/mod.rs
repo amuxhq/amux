@@ -231,11 +231,9 @@ fn said<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a Said> {
 
 /// What the secret of this id, as the devices' shared list writes it, says of
 /// itself.
-pub(crate) fn about_of(profile: &ProfileId, id: &str, told: &Told) -> Option<About> {
-    let plain = id.replace('-', "").to_lowercase();
-    let hex = |id: &[u8]| -> String { id.iter().map(|byte| format!("{byte:02x}")).collect() };
+pub(crate) fn about_of(profile: &ProfileId, id: &[u8], told: &Told) -> Option<About> {
     let mut secrets = said(profile, told)?.secrets.iter();
-    let held = secrets.find(|one| hex(&one.id) == plain)?;
+    let held = secrets.find(|one| one.id == id)?;
     Some(about(held))
 }
 

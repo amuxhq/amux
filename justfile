@@ -439,7 +439,7 @@ dependency-policy:
 
 # Check every dependency against deny.toml with cargo-deny: no open security
 # advisory or yanked release, only the licences it lists, and only crates.io
-# and the rustls patch and wt as sources. A Buck2 check (`//:deny`) on a
+# and the rustls patch as sources. A Buck2 check (`//:deny`) on a
 # Linux worker, with the Linux toolchain's cargo-deny, over Cargo's graph
 # and crates.io's index as the day's fetch of the registry has them
 # (//:cargo-registry) and the snapshot of the advisory database that

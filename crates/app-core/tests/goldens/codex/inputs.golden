@@ -40,7 +40,7 @@
      7 prompt:7035 Prompt { text: [Text("/compact")], steered: false }
      7 turn-line:4 TurnLine(TurnLine { turn: 4, duration_ms: None, outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      8 cc-1 Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
-    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
+    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "", cannot_answer: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], limit_reached: None }
 == sign-in None
 == settings

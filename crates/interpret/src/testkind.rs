@@ -55,8 +55,8 @@ use wire::{
 
 use crate::{
     Channel, Checkpoint, Effect, Emit, Event, Fact, FixtureInput, Interpreter, ItemDraft, ItemView,
-    Shared, SnapshotView, Stepped, Subagent, agent_message_body, agent_message_key, claude_input,
-    is_status_tool, status_working_on, unknown,
+    Shared, SnapshotView, Stepped, Subagent, agent_message_key, claude_input, is_status_tool,
+    status_working_on, unknown,
 };
 
 /// With `FORGET` set, a resume loses the model: the checkpoint property
@@ -386,6 +386,11 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 let said = message(&value, "approvals").unwrap_or_default();
                 shared.shows_approvals(said);
             }
+            "outcome" => {
+                let came = message(&value, "outcome").unwrap_or_default();
+                let told = shared.tells_outcome(came, text_of(&value, "text"));
+                Self::tell(state, emit, vec![told]);
+            }
             "offers" => {
                 let offered = message(&value, "catalogue").unwrap_or_default();
                 shared.set_catalogue(emit, offered);
@@ -579,6 +584,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
         // turn runs, it joins that turn.
         let opens = !shared.is_busy();
         shared.message_handed();
+        let said = shared.message_body(envelope);
         emit.effect(Effect::Inject {
             id: envelope.id.clone(),
             text: crate::shared::words(envelope),
@@ -591,9 +597,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 text: crate::shared::words(envelope),
                 input_id: envelope.id.clone(),
                 from_person: crate::shared::is_person(envelope.from.as_ref()),
-                body: body(claude_item::Kind::AgentMessage(agent_message_body(
-                    envelope,
-                ))),
+                body: body(claude_item::Kind::AgentMessage(said)),
                 complete: true,
                 ..Default::default()
             },

@@ -155,7 +155,8 @@ pub fn packages(folder: &Path, script: &SetUpScript) -> io::Result<String> {
 
 /// Puts `script` where it is run from, in the checkout at `folder`. Git is
 /// told to leave out what it does not have, so that it is in nobody's
-/// changes. Answers the files Git does have and that now say something else,
+/// changes. What an earlier script had put there and this one has no more is
+/// taken away. Answers the files Git does have and that now say something else,
 /// for [`put_back`].
 pub fn put(folder: &Path, script: &SetUpScript) -> io::Result<Vec<&'static str>> {
     let mut changed = Vec::new();
@@ -163,7 +164,14 @@ pub fn put(folder: &Path, script: &SetUpScript) -> io::Result<Vec<&'static str>>
         let at = folder.join(path);
         let tracked = git(folder, &["ls-files", "--error-unmatch", path])?.is_some();
         if text.is_empty() {
-            continue;
+            let gone = match tracked {
+                true => Ok(()),
+                false => std::fs::remove_file(&at),
+            };
+            match gone {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => continue,
+            }
         }
         if !tracked {
             leave_out(folder, path)?;
@@ -461,6 +469,31 @@ pub(crate) mod tests {
         let status = git(folder, &["status", "--porcelain"]).unwrap().unwrap();
         assert_eq!(status, "");
         assert_eq!(own(folder, "HEAD").unwrap(), None);
+    }
+
+    /// A disk made from a copy has the last script on it, whose resume would
+    /// go on being run. One in Git is the repository's.
+    #[test]
+    fn a_script_with_no_resume_takes_the_last_ones_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        repository(folder, &[("shop.js", "1")]);
+        let resumes = SetUpScript {
+            resume: "npm start".into(),
+            ..script("npm ci")
+        };
+        put(folder, &resumes).unwrap();
+        assert!(folder.join(RESUME).exists());
+        for _ in 0..2 {
+            assert_eq!(put(folder, &script("npm ci")).unwrap(), [""; 0]);
+            assert!(folder.join(SET_UP).exists() && !folder.join(RESUME).exists());
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        repository(folder, &[(RESUME, "make up")]);
+        put(folder, &script("npm ci")).unwrap();
+        assert!(folder.join(RESUME).exists());
     }
 
     /// A name is never read as a pattern, and one Git would take all the same

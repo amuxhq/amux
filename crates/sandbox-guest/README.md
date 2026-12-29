@@ -1,8 +1,7 @@
 # sandbox-guest
 
-What runs only inside a sandbox: taking what a device says it should be,
-getting the repository ready, whether it is busy, and going to sleep. It does
-not know which provider it is on.
+What runs only inside a sandbox: putting what a device gives it in place, and
+getting the repository ready. It does not know which provider it is on.
 
 `sign_ins` puts the sign-ins it was given where Claude, Codex, Git and `gh`
 look. Variables go in one private file (`agent_dir::given`) that every agent,
@@ -15,5 +14,5 @@ machine, and with nothing given leaves nothing behind.
 change, so an agent's own edit of one survives a wake.
 
 `scripts` finds what sets a repository up, runs it, and says by a hash of its
-lockfiles whether it has to run again. `disk` looks through a whole disk for
-the secrets the sandbox was given, before that disk is kept for others.
+lockfiles whether it has to run again. `secrets` says what is secret among what
+the sandbox was given, which no script proposed for others may have in it.

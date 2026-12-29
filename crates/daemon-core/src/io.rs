@@ -1,5 +1,6 @@
 //! The daemon's inputs, outputs and jobs.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -205,6 +206,11 @@ pub enum Input {
     OwnProfiles {
         hosts: Vec<HostId>,
     },
+    /// Everything the person said of whose their devices are: whether each is
+    /// theirs, on whichever of them they said it.
+    SaidYours {
+        devices: BTreeMap<HostId, bool>,
+    },
     /// A connection to the agent's process said Hello.
     AgentHello {
         agent: AgentId,
@@ -294,12 +300,6 @@ pub enum Input {
     /// The device's network changed: a relay attempt waiting out its
     /// pause goes at once.
     NetworkChanged,
-    /// A launch of the agent read its workspace's environment, or it would
-    /// not load, as `problem` says; the agent launched without it.
-    WorkspaceEnvironment {
-        agent: AgentId,
-        problem: Option<String>,
-    },
     /// A batch of frames the driver read off-thread from an agent's journal
     /// in response to [`Output::ReadJournal`].
     JournalFrames {
@@ -346,6 +346,7 @@ impl Input {
             Input::ChannelClosed { .. } => "ChannelClosed",
             Input::Plan { .. } => "Plan",
             Input::OwnProfiles { .. } => "OwnProfiles",
+            Input::SaidYours { .. } => "SaidYours",
 
             Input::HostForgotten { .. } => "HostForgotten",
             Input::Started => "Started",
@@ -392,7 +393,6 @@ impl Input {
             Input::Configure(_) => "Configure",
             Input::ShellSession { .. } => "ShellSession",
             Input::LinkCarried { .. } => "LinkCarried",
-            Input::WorkspaceEnvironment { .. } => "WorkspaceEnvironment",
             Input::JournalFrames { .. } => "JournalFrames",
         }
     }
@@ -607,14 +607,10 @@ pub enum Output {
     },
     /// Write `spec` into the agent's directory `dir` and start its process
     /// from it; a process that cannot be started is gone, reported as
-    /// [`Input::ControlClosed`]. `workspace` is the one
-    /// it runs in: a wt tree's environment joins the spec's
-    /// provider environment, and whether it loaded is reported as
-    /// [`Input::WorkspaceEnvironment`].
+    /// [`Input::ControlClosed`].
     SpawnAgent {
         dir: PathBuf,
         spec: Box<AgentSpec>,
-        workspace: Option<crate::workspaces::Key>,
     },
     /// The agent's exit is recorded: let go of its process, close its
     /// tools socket and tell whoever waits on it.

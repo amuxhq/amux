@@ -35,8 +35,7 @@ message AgentRef {
 }
 
 // What travels to an agent from another agent, a person or a child: a
-// message, a child's report to its parent, or what came of something it asked
-// its person to allow. `from` is set by the daemon
+// message, or a child's report to its parent. `from` is set by the daemon
 // from the caller's identity; the recipient's daemon dedupes by id against
 // the recipient's items.
 message Envelope {
@@ -46,8 +45,11 @@ message Envelope {
   oneof body {
     MessageBody message = 4;
     ChildReport report = 5;
-    ApprovalOutcome outcome = 6;
   }
+  // The recipient works in a sandbox, which reaches only the agents in it and
+  // the one it was started for, and the sender is neither: no answer to this
+  // can come. The recipient's host says so.
+  bool cannot_answer = 7;
 }
 
 // What an agent or a person sends.

@@ -114,7 +114,7 @@ fn company_row(it: &CompanyCharges) -> El<Do> {
     let end = match &it.figures {
         Charged::Nothing => None,
         Charged::Spent { week, .. } => week.clone().map(|week| (week, LimitStanding::Fine)),
-        Charged::Hours(hours) => Some((hours.left.clone(), hours.window.standing)),
+        Charged::Hours(hours) => Some((hours.short.clone(), hours.window.standing)),
     };
     let mark = device_tile(icons::CLOUD, 28.0);
     list_row(mark, &it.name, &it.paid, end, false)
@@ -523,7 +523,7 @@ pub fn limit_line(limit: &LimitView, now: &Now) -> El<Do> {
 
 /// The hours a plan has, as a limit is drawn.
 fn hours_line(hours: &HoursLeft, now: &Now) -> El<Do> {
-    let words = ["This month".to_owned(), format!("{} left", hours.left)];
+    let words = ["This month".to_owned(), hours.left.clone()];
     let resets = said::renews(hours, now);
     meter_line(
         &hours.window,

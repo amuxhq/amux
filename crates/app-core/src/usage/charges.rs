@@ -54,11 +54,14 @@ pub enum Charged {
 /// What is left of the hours a plan has.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HoursLeft {
-    /// As a window of a subscription, which warns only once work stops, or
-    /// will before the hours are there again.
+    /// As a window of a subscription, which warns only once they are used up,
+    /// or will be before they are there again. Never as one that is refused:
+    /// the company may go on from what else the account has with it.
     pub window: LimitView,
     pub renews_at_ms: i64,
-    /// "212 h".
+    /// "212 h", or "Used up", beside its name alone.
+    pub short: String,
+    /// "212 h left", or "Used up".
     pub left: String,
     /// "Of the 555 hours in your plan".
     pub of: String,
@@ -215,22 +218,27 @@ fn hours_left(has: &wire::SandboxAllowance, read_at: Ms, now: Ms) -> Option<Hour
             minutes: (ran / 60_000) as u32,
             used_percent: (100.0 * (1.0 - has.hours_left / has.hours)).clamp(0.0, 100.0),
             resets_at_ms: Some(has.renews_at_ms),
-            blocked: has.hours_left <= 0.0,
             observed_at_ms: read_at,
             ..LimitWindow::default()
         },
         now,
     );
     let ends_early = window.pace.is_some_and(|pace| pace.empties_at_ms.is_some());
-    window.standing = match window.standing {
-        LimitStanding::Blocked => LimitStanding::Blocked,
-        _ if ends_early => LimitStanding::NearlyOut,
-        _ => LimitStanding::Fine,
+    let used_up = has.hours_left <= 0.0;
+    window.standing = match used_up || ends_early {
+        true => LimitStanding::NearlyOut,
+        false => LimitStanding::Fine,
+    };
+    let hours = format!("{} h", has.hours_left.floor());
+    let [short, left] = match used_up {
+        true => ["Used up".to_owned(), "Used up".to_owned()],
+        false => [hours.clone(), format!("{hours} left")],
     };
     Some(HoursLeft {
         window,
         renews_at_ms: has.renews_at_ms,
-        left: format!("{} h", has.hours_left.max(0.0).floor()),
+        short,
+        left,
         of: format!("Of the {} hours in your plan", has.hours.floor()),
     })
 }

@@ -8,6 +8,19 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+fn mac(amux: &Path) -> Mac {
+    Mac {
+        parts: Parts {
+            amux: amux.to_owned(),
+            version: Version::new(0, 0, 0),
+            inside: Inside::File(PathBuf::new()),
+            image: None,
+        },
+        kept: PathBuf::new(),
+        is_over: Arc::default(),
+    }
+}
+
 /// A process is alive for as long as it holds the lock it was started with,
 /// whoever started it, and ending it waits until it is gone.
 #[test]
@@ -21,10 +34,7 @@ fn a_machines_process_is_known_by_its_lock() {
     )
     .unwrap();
     set_mode(&amux, 0o755).unwrap();
-    let mac = Arc::new(Mac {
-        amux,
-        is_over: Arc::default(),
-    });
+    let mac = Arc::new(mac(&amux));
     let shared = Shared {
         machines: dir.clone(),
         host: mac.clone(),
@@ -56,7 +66,7 @@ fn an_image_is_taken_in_once() {
     let dir = folder("image");
     let (from, images) = (dir.join("from"), dir.join("images"));
     fs::create_dir_all(&from).unwrap();
-    for name in ["disk", "kernel", "amux"] {
+    for name in ["disk", "kernel"] {
         fs::write(from.join(name), name).unwrap();
     }
     let first = take_in(&images, &from).unwrap();
@@ -69,5 +79,29 @@ fn an_image_is_taken_in_once() {
     assert_ne!(second, first);
     fs::remove_file(from.join("kernel")).unwrap();
     assert!(take_in(&images, &from).is_err());
+    clear(&dir).unwrap();
+}
+
+/// Why there is no disk of amux and the agents is told from how the engine
+/// ended and what it said.
+#[cfg(target_os = "macos")] // macOS only by nature: it packs with the Mac's tar
+#[test]
+fn a_tools_disk_that_wasnt_made_says_how_it_ended() {
+    let dir = folder("tools");
+    let (image, from) = (dir.join("image"), dir.join("from"));
+    fs::create_dir(&image).unwrap();
+    fs::create_dir(&from).unwrap();
+    for name in ["disk", "kernel"] {
+        fs::write(image.join(name), name).unwrap();
+    }
+    let amux = dir.join("amux");
+    fs::write(&amux, "#!/bin/sh\necho no such drive >&2\nexit 3\n").unwrap();
+    set_mode(&amux, 0o755).unwrap();
+    let made = mac(&amux).make_tools(&image, &from, &dir.join("a.disk"), 1);
+    let said = made.unwrap_err().to_string();
+    assert!(
+        said.contains("exit status: 3") && said.contains("no such drive"),
+        "{said}"
+    );
     clear(&dir).unwrap();
 }

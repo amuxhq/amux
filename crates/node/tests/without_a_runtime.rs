@@ -263,7 +263,11 @@ fn fixture() -> Fixture {
             roots,
             runs_agents: true,
             made: Cell::new(0),
-            workspaces: Arc::new(Workspaces::new(id, place.join("worktrees"), None)),
+            workspaces: Arc::new(Workspaces::new(
+                id,
+                place.join("worktrees"),
+                Arc::new(node::harness::SystemClock),
+            )),
             started: RefCell::default(),
         },
         work,

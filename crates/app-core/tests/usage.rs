@@ -731,23 +731,23 @@ fn a_company_says_what_is_left_or_spent_and_nothing_it_does_not_know_now() {
         (
             "left",
             hours(212.4, NOW + 5 * DAY),
-            format!("212 h Fine {of}"),
+            format!("212 h left Fine {of}"),
         ),
         // A tenth of them, and three days: they last.
         (
             "few left",
             hours(55.0, NOW + 2 * DAY),
-            format!("55 h Fine {of}"),
+            format!("55 h left Fine {of}"),
         ),
         (
             "gone too soon",
             hours(55.0, NOW + 15 * DAY),
-            format!("55 h NearlyOut {of}"),
+            format!("55 h left NearlyOut {of}"),
         ),
         (
             "none left",
             hours(0.0, NOW + 5 * DAY),
-            format!("0 h Blocked {of}"),
+            format!("Used up NearlyOut {of}"),
         ),
         ("renewed since", hours(3.0, NOW - 1), "nothing".to_owned()),
     ] {

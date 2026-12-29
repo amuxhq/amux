@@ -380,6 +380,7 @@ fn standing(account: &Account, root: Root, server: &Server, found: Found) -> San
                     problem: preparing.problem,
                     used_disk_gb: doing.used_disk_gb,
                     awake: doing.awake,
+                    ..SandboxesHeld::default()
                 })
             };
             match state.stage {

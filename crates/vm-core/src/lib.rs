@@ -11,10 +11,12 @@ pub const SOCKET: &str = "/run/amux-vmd.sock";
 /// for takes links: what a machine it makes or starts reaches over its line.
 pub const LINK_SOCKET: &str = "amux-link-socket-bin";
 
+mod ended;
 mod limits;
 mod machine;
 mod server;
 
+pub use ended::Ended;
 pub use limits::{Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out};
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};
 pub use server::{
@@ -25,6 +27,15 @@ pub use server::{
 /// The sandbox image this amux starts machines from, named by its digest so
 /// that it never changes. None until one is published.
 pub fn image() -> Option<&'static str> {
-    let name = include_str!("../../../sandbox/image.txt").trim();
-    (!name.is_empty()).then_some(name)
+    named(include_str!("../../../sandbox/image.txt"))
+}
+
+/// What a Mac starts machines from: the disk and kernel made of that image for
+/// ARM, as a Mac can't make them itself.
+pub fn mac_image() -> Option<&'static str> {
+    named(include_str!("../../../sandbox/mac-image.txt"))
+}
+
+fn named(file: &str) -> Option<&str> {
+    Some(file.trim()).filter(|name| !name.is_empty())
 }

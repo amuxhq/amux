@@ -61,7 +61,7 @@ use wire::{
 use crate::FixtureInput;
 use crate::describe::{clip, describe_cause, or_dash};
 use crate::serde_pb::{self, to_hex};
-use crate::shared::{AMUX_TOOL_SERVER, EarlyBoundary, agent_message_body, agent_message_key};
+use crate::shared::{AMUX_TOOL_SERVER, EarlyBoundary, agent_message_key};
 use crate::{
     Checkpoint, Effect, Emit, Event, Interpreter, ItemDraft, ItemView, Shared, SnapshotView,
     ask_item, unknown,
@@ -1688,19 +1688,32 @@ impl State {
         // names the blob by this host's path: its step carries the
         // attachment instead, as Claude's does. No other call's output is
         // ever an attachment: what a tool saw is not presented.
-        let (text, attachments) = if tool.amux_tool == wire::ATTACH_TOOL {
-            crate::shared::parse_reply(output)
-        } else {
-            (output, Vec::new())
+        let attaches = tool.amux_tool == wire::ATTACH_TOOL;
+        // One that ran is drawn as what it sent.
+        let sent = (tool.amux_tool == wire::MESSAGE_TOOL
+            && tool.state == wire::ToolState::Succeeded as i32)
+            .then(|| sent_by(self.quirks().tool_naming, &tool, &output));
+        let (text, attachments, body) = match sent.flatten() {
+            Some((said, message)) => {
+                let (text, attachments) = crate::shared::parse_reply(said);
+                (text, attachments, acp_item::Kind::AgentMessage(message))
+            }
+            None => {
+                let (text, attachments) = match attaches {
+                    true => crate::shared::parse_reply(output),
+                    false => (output, Vec::new()),
+                };
+                (text, attachments, acp_item::Kind::Tool(tool))
+            }
         };
         self.emit_item(
             emit,
             ItemDraft {
                 key: tool_key(id),
                 text,
-                presents: !attachments.is_empty(),
+                presents: attaches && !attachments.is_empty(),
                 attachments,
-                body: item_body(acp_item::Kind::Tool(tool)),
+                body: item_body(body),
                 complete,
                 ..Default::default()
             },
@@ -1992,6 +2005,7 @@ impl State {
     /// one that waited behind a running turn opens the next.
     fn message_row(&mut self, emit: &mut Emit, envelope: &Envelope) -> String {
         let key = agent_message_key(&envelope.id);
+        let body = self.shared.message_body(envelope);
         self.emit_item(
             emit,
             ItemDraft {
@@ -2000,7 +2014,7 @@ impl State {
                 attachments: crate::shared::attachments(envelope).to_vec(),
                 input_id: envelope.id.clone(),
                 from_person: crate::shared::is_person(envelope.from.as_ref()),
-                body: item_body(acp_item::Kind::AgentMessage(agent_message_body(envelope))),
+                body: item_body(acp_item::Kind::AgentMessage(body)),
                 complete: true,
                 ..Default::default()
             },
@@ -2750,6 +2764,21 @@ fn amux_call(naming: ToolNaming, title: &str, input: &Value) -> Option<(&'static
         .cloned()
         .unwrap_or(Value::Null);
     Some((naming.amux_tool_of(runs)?, arguments))
+}
+
+/// What a call of amux's send tool that ran sent, and to whom.
+fn sent_by(
+    naming: ToolNaming,
+    tool: &AcpTool,
+    output: &str,
+) -> Option<(String, wire::AgentMessage)> {
+    let input: Value = serde_json::from_slice(&tool.input_json).ok()?;
+    let (_, arguments) = amux_call(naming, &tool.title, &input)?;
+    let arguments = serde_json::to_vec(&arguments).ok()?;
+    let sent = crate::sent_message(&arguments, crate::SendOutcome::Returned(output));
+    // Its agent may give the call no arguments, or the answer in a form of its
+    // own: then the call itself says more.
+    (!sent.1.to.is_empty() && sent.1.send_state() == wire::SendState::Sent).then_some(sent)
 }
 
 fn describe_tool(tool: &AcpTool) -> String {

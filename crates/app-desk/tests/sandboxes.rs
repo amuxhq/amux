@@ -24,6 +24,7 @@ use app_desk::{DeskCore, DeskIntent, Shows, ToolsAct};
 use app_test::TestApp;
 use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World, shown};
 use ui_state::AgentKey;
+use wire::to_replace::What;
 use wire::{ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble, SetUpAnswer};
 
 const SHOP: &str = "github.com/acme/shop";
@@ -1023,6 +1024,11 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
             &["Use a Bigger Machine", "Not Now"],
         ),
         (
+            Of::EndedForMemory,
+            "This sandbox ran out of memory and started again.",
+            &["Use a Bigger Machine"],
+        ),
+        (
             Of::DiskNearlyFull,
             "This sandbox is nearly out of room.",
             &["Not Now"],
@@ -1087,6 +1093,25 @@ fn each_button_of_a_trouble_does_what_it_says() {
         panic!("its repository's size is changed");
     };
     assert_eq!(set.size.map(|size| size.memory_gb), Some(8));
+    // Where its plan is why, that is what they are told, and it is said of
+    // this sandbox alone.
+    desk.sandbox_is(|at| {
+        at.trouble = SandboxTrouble::Refused as i32;
+        at.size = Some(wire::SandboxSize {
+            cpus: 8,
+            memory_gb: 16,
+        });
+        at.said = "large requires a higher plan".into();
+        at.plan = Some(wire::SandboxPlan { dollars: Some(20) });
+    });
+    let refused = desk.chat_says().expect("it says so");
+    assert_eq!(
+        refused.title,
+        "boat’s $20 plan doesn’t have 16 GB machines."
+    );
+    assert_eq!(refused.detail, None);
+    let labels: Vec<_> = refused.buttons.iter().map(|it| &*it.label).collect();
+    assert_eq!(labels, ["Use 8 GB Instead", "Open Billing"]);
     // The next time it is said again.
     desk.sandbox_is(|_| {});
     let sleep = desk
@@ -1556,7 +1581,7 @@ fn the_list_says_what_stops_an_agent_whose_sandbox_cannot_start() {
     assert!(desk.chat_says().is_some());
 
     // The agent goes on for all of these.
-    for trouble in [OutOfMemory, DiskNearlyFull, SetUpFailed] {
+    for trouble in [OutOfMemory, EndedForMemory, DiskNearlyFull, SetUpFailed] {
         is(&mut desk, SandboxPower::Awake, trouble);
         assert_eq!(row(&desk), (SectionKind::Working, RowState::Working, None));
         assert!(desk.chat_says().is_some());
@@ -1695,9 +1720,11 @@ fn the_only_other_device_once_unpaired_says_what_it_had_to_replace() {
     desk.w.pair(desk.laptop, old);
     desk.says(|at| {
         at.to_replace = vec![
-            "sign-in/claude".into(),
-            format!("file/{SHOP}//.env"),
-            "sign-in-of-a-newer-amux".into(),
+            What::SignIn("claude".into()),
+            What::File(wire::RepositoryFile {
+                repository: SHOP.into(),
+                path: ".env".into(),
+            }),
         ];
     });
     desk.go(DeskIntent::OpenPage(Page::Devices));
@@ -1831,8 +1858,12 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let mut desk = desk();
     desk.says(|at| {
         at.said.sign_ins = vec![sign_in("claude", true), sign_in("codex", false)];
-        at.said.repositories[0].file_paths = vec![".env".into(), "app.json".into()];
-        at.said.repositories[0].files_in_git = vec!["app.json".into()];
+        let file = |path: &str, in_git| wire::SharedFileStatus {
+            path: path.into(),
+            in_git,
+            ..Default::default()
+        };
+        at.said.repositories[0].files = vec![file(".env", false), file("app.json", true)];
     });
     desk.sandbox_is(|_| {});
     let page = desk.page().clone();
@@ -1858,10 +1889,14 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     assert_eq!(size, Some(MachineSize { memory_gb, cpus }));
     assert_eq!(shop.files[0].path, ".env");
     desk.press(&shop.files[0].remove.act);
-    let Some(Request::SetFile(gone)) = desk.asked().pop() else {
+    let Some(Request::ForgetSharedFile(gone)) = desk.asked().pop() else {
         panic!("the file is taken away");
     };
-    assert_eq!((&*gone.path, &gone.contents), (".env", &None));
+    let gone = gone.name.and_then(|name| name.name);
+    let Some(wire::shared_file_name::Name::File(gone)) = gone else {
+        panic!("it is a file of the repository");
+    };
+    assert_eq!(gone.path, ".env");
     let said = shop.files.iter().map(|it| it.said.is_some());
     assert_eq!(said.collect::<Vec<_>>(), [false, true], "one is in Git");
     let rows = page.sign_ins.iter();
@@ -1908,6 +1943,7 @@ fn machines_no_device_knows_are_recovered_or_deleted_after_asking() {
         let machine = |name: &str| wire::UnknownMachine {
             provider_id: b"boat".to_vec(),
             name: name.into(),
+            ..wire::UnknownMachine::default()
         };
         at.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
     });
@@ -1937,7 +1973,7 @@ fn a_paired_device_is_asked_about_before_it_is_given_anything() {
     let studio = desk.w.machine("studio");
     desk.w.pair(desk.laptop, studio);
     let id = studio.host_id();
-    desk.says(|at| at.said.ask_about_host_ids = vec![id.clone()]);
+    desk.w.nobody_said_whose(desk.laptop, studio);
     assert_eq!(desk.notices(), ["Is studio yours?"]);
     let row = desk.page().yours[0].clone();
     assert_eq!(

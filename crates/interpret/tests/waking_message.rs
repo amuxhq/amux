@@ -6,8 +6,12 @@ use interpret::acp::{Acp, INITIALIZE_REQUEST, NEW_SESSION_REQUEST, RESUME_REQUES
 use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Channel, Effect, Event, Interpreter};
+use prost::Message as _;
 use serde_json::json;
-use wire::{Bootstrap, Envelope, Item, bootstrap, child_report, envelope};
+use wire::{
+    AcpItem, Bootstrap, ClaudeItem, CodexItem, Envelope, Item, acp_item, bootstrap, child_report,
+    claude_item, codex_item, envelope,
+};
 
 use crate::claude::initialized;
 use crate::from_person::{agent, frame, message, up};
@@ -150,6 +154,28 @@ impl<I: Interpreter> Run<I> {
         self.state = state;
         self.items.extend(step.items);
         self
+    }
+
+    /// Every message that was drawn.
+    pub(crate) fn messages(&self) -> Vec<wire::AgentMessage> {
+        let messages = self.items.iter().filter_map(|item| {
+            let body = &*item.body;
+            match I::KIND {
+                wire::Kind::Claude => match ClaudeItem::decode(body).unwrap().kind {
+                    Some(claude_item::Kind::AgentMessage(it)) => Some(it),
+                    _ => None,
+                },
+                wire::Kind::Codex => match CodexItem::decode(body).unwrap().kind {
+                    Some(codex_item::Kind::AgentMessage(it)) => Some(it),
+                    _ => None,
+                },
+                _ => match AcpItem::decode(body).unwrap().kind {
+                    Some(acp_item::Kind::AgentMessage(it)) => Some(it),
+                    _ => None,
+                },
+            }
+        });
+        messages.collect()
     }
 
     /// The one row of the message, and where it is among what was written.

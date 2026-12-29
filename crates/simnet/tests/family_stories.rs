@@ -692,6 +692,7 @@ mod stories {
                 })),
                 ..Default::default()
             })),
+            cannot_answer: false,
         };
         let refused = match net.peer_message("server", "desk", stale).await {
             Err(NetError::Refused(status)) => status,

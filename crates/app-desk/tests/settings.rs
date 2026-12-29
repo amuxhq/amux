@@ -379,9 +379,10 @@ fn removing_a_repository_takes_that_one_whatever_was_added_since() {
 // --- experiments --------------------------------------------------------
 
 #[test]
-fn no_experiments_are_listed_when_none_are_registered() {
+fn every_experiment_is_off_until_somebody_turns_it_on() {
     let p = at_the_settings();
-    assert!(p.lines().experiments.is_empty());
+    let mut listed = p.lines().experiments.iter();
+    assert!(listed.all(|one| !one.switch.on && !one.applying));
 }
 
 // --- nightly builds -----------------------------------------------------

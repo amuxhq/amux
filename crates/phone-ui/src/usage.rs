@@ -226,7 +226,7 @@ fn window(look: &Look, limit: &LimitView, app: &FromApp) -> El<Do> {
 
 /// The hours a plan has, as a limit is drawn.
 fn hours_window(look: &Look, hours: &HoursLeft, app: &FromApp) -> El<Do> {
-    let words = ["This month".to_owned(), format!("{} left", hours.left)];
+    let words = ["This month".to_owned(), hours.left.clone()];
     let resets = Some(said::renews(hours, app.now));
     let under = Some(said::of_hours(hours, app.now));
     metered(look, &hours.window, words, resets, under)

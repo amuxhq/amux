@@ -237,9 +237,6 @@ impl Daemon {
                     self.registry_job(job, result, out);
                 }
             }
-            Input::WorkspaceEnvironment { agent, problem } => {
-                self.workspace_environment(agent, problem.map_or(Ok(()), Err), out)
-            }
             Input::Nudge { agent } => self.ingest(agent, out),
             Input::JournalFrames {
                 agent,
@@ -389,6 +386,7 @@ impl Daemon {
             } => self.accounts_due(out),
             Input::Candidates { found } => self.candidates_found(found, out),
             Input::OwnProfiles { hosts } => self.own_profiles(hosts),
+            Input::SaidYours { devices } => self.said_yours(devices),
         }
     }
 

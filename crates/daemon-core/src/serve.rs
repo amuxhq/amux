@@ -306,9 +306,9 @@ impl Daemon {
             ClientRequest::SetIgnored { host, ignored } => {
                 self.set_ignored(call, host, ignored, out)
             }
-            ClientRequest::AwaitChat(agent) => {
-                self.await_chat(call, &agent, out).map_err(Into::into)
-            }
+            ClientRequest::AwaitChat { chat, first, filed } => self
+                .await_chat(call, &chat, first.map(|first| *first), filed, out)
+                .map_err(Into::into),
             ClientRequest::Rest => self.rest(call, out),
             ClientRequest::Rouse => {
                 self.rouse(call, out);
@@ -925,6 +925,7 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         experimental: row.experimental.clone(),
         review: row.review.clone(),
         approvals: row.approvals.clone(),
+        worktree: row.worktree.clone(),
         parent_incarnation: row.parent_incarnation,
         started_by: row.started_by.as_ref().map(|agent| AgentRef {
             host_id: agent.host.clone(),
@@ -1087,6 +1088,7 @@ mod tests {
             standing: Some(wire::host_entry::Standing::Trusted(wire::Trusted {
                 reach: Some(wire::trusted::Reach::Here(wire::Here {})),
                 current: true,
+                yours: Some(true),
                 ..Default::default()
             })),
             ..Default::default()

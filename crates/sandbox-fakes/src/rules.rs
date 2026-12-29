@@ -315,7 +315,7 @@ impl Rules {
             }
             Some((_, Fault::Refused)) => {
                 let said = "its label is too long".to_owned();
-                (Err(ProviderError::Refused { said }), effects)
+                (Err(ProviderError::Refused { said, plan: None }), effects)
             }
             Some((_, Fault::Late(by))) => {
                 self.late.push((now + by, call.clone()));
@@ -397,6 +397,7 @@ impl Rules {
             said: said.into(),
             made_at: None,
             asleep_since: None,
+            ran_out: false,
         }
     }
 
@@ -405,6 +406,7 @@ impl Rules {
         if let Some(gb) = self.largest.filter(|gb| size.memory_gb > *gb) {
             return Err(ProviderError::Refused {
                 said: format!("memory can't be higher than {gb} GB"),
+                plan: None,
             });
         }
         if let Some((most, within)) = self.traits.starts_within {

@@ -18,9 +18,10 @@ use shared_values::List;
 use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxTrouble, SetUpAnswer,
-    SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp, SharedSetUpAnswered,
-    SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
+    AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxState, SandboxStep,
+    SandboxTrouble, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox,
+    SharedSetUp, SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript,
+    TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -31,7 +32,7 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::SharedError;
 use crate::shared::devices::devices;
 use crate::shared::sandboxes::{
-    ANSWERED, PROPOSAL, SCRIPT, answered, has_no, is_older, no_name, proposal, proposals,
+    ANSWERED, PROPOSAL, SCRIPT, SET_UP, answered, has_no, is_older, no_name, proposal, proposals,
     sandboxes, script, set_up, set_ups,
 };
 
@@ -39,8 +40,8 @@ use crate::shared::sandboxes::{
 const AGAIN: Duration = Duration::from_secs(3);
 /// How long the disk of a clean machine that was set up has to be cleaned and kept.
 const KEPT_WITHIN: Duration = Duration::from_secs(15 * 60);
-/// The longest one call for that may take: a provider may let the search
-/// through the whole disk run for ten minutes.
+/// The longest one try at that may take. A provider may let the cleaning run
+/// for ten minutes.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(11 * 60);
 
 fn failed(said: impl Into<String>) -> ProviderError {
@@ -118,6 +119,45 @@ pub(super) fn not_set_up(list: &List, address: &str) -> Option<(String, AgentRef
         let chat = run.script?.chat?;
         failed.then(|| ("Its setup did not work on a clean machine.".into(), chat))
     })
+}
+
+/// What a clean machine that says `said` has come to.
+fn came_of(said: SandboxState) -> Seen {
+    let failed = said.step() == SandboxStep::Failed;
+    match said.outcome.and_then(|outcome| outcome.of) {
+        Some(Came::Ran(_)) => Seen::Ran,
+        Some(Came::Failed(said)) => Seen::Failed(said),
+        // Before its script began: GitHub was down, say.
+        None if failed => Seen::Lost(said.said),
+        None => Seen::Unheard,
+    }
+}
+
+/// What changes on the list as the setup of the repository at `address` is
+/// forgotten. What was proposed counts as answered, or an agent that proposed
+/// once would stand in the way of the next one's trying for good.
+fn forgotten(list: &List, address: &str) -> Vec<(String, Option<Vec<u8>>)> {
+    let nos = no_name(address, "");
+    let said_no = list.under(&nos).map(|(hash, ..)| format!("{nos}{hash}"));
+    let used = [format!("{SCRIPT}{address}"), format!("{SET_UP}{address}")];
+    let gone = used.into_iter().chain(said_no).map(|name| (name, None));
+    let of_it = proposals(list).filter(|(_, held)| held.repository == address);
+    let asked = of_it.flat_map(|(id, held)| {
+        let mut came = answered(list, id);
+        came.number = came.number.max(held.proposal.unwrap_or_default().number);
+        [
+            (format!("{ANSWERED}{id}"), Some(came.encode_to_vec())),
+            (format!("{PROPOSAL}{id}"), None),
+        ]
+    });
+    gone.chain(asked).collect()
+}
+
+/// Whether the list lacks the proposal with `number` of the sandbox `id`, and
+/// nobody has answered it.
+fn is_unheard(list: &List, id: HostId, number: u32) -> bool {
+    let held = proposal(list, id).and_then(|held| held.proposal);
+    held.is_none_or(|held| held.number < number) && answered(list, id).number < number
 }
 
 fn chat_of(sandbox: HostId, proposal: &SetUpProposal) -> AgentRef {
@@ -330,11 +370,8 @@ impl ProfileRuntime {
         if self.shared_sandbox(id).is_none() {
             return Seen::Unmade;
         }
-        match self.outcome_of(id) {
-            None => Seen::Unheard,
-            Some(Came::Ran(_)) => Seen::Ran,
-            Some(Came::Failed(said)) => Seen::Failed(said),
-        }
+        let heard = unit.and_then(|unit| unit.heard.lock().unwrap().clone());
+        came_of(heard.unwrap_or_default())
     }
 
     fn outcome_of(&self, id: HostId) -> Option<Came> {
@@ -444,7 +481,7 @@ impl ProfileRuntime {
             work: Some(Work::MakeCopy(MakeCopyWork { script })),
             ..SandboxConfig::default()
         };
-        self.make_sandbox(HostId::from_bytes(id), sandbox, task)
+        self.make_sandbox(HostId::from_bytes(id), sandbox, task, None)
             .await
             .map(drop)
     }
@@ -502,9 +539,7 @@ impl ProfileRuntime {
                     return Err(failed("its machine is starting"));
                 }
                 let ran = provider.run(&there.id, CLEAN, b"").await?;
-                if let Some(said) = setup::cleaned(&ran)? {
-                    return Ok(Err(Seen::Unclean(said)));
-                }
+                ran.worked("it was not cleaned")?;
                 provider.save_copy(&there.id, &name).await?
             }
         };
@@ -526,7 +561,6 @@ impl ProfileRuntime {
     ) -> Result<(), wire::Error> {
         let (seen, copy) = match saved {
             Ok(copy) => (Seen::Kept, Some(copy)),
-            Err(Seen::Unclean(said)) => (Seen::Unclean(left_behind(&said)), None),
             Err(other) => (other, None),
         };
         match now.next(&seen, *uuid::Uuid::new_v4().as_bytes()) {
@@ -644,9 +678,8 @@ impl ProfileRuntime {
         sandbox: &SharedSandbox,
         heard: &SetUpProposal,
     ) -> Result<(), wire::Error> {
-        let held = self.shared().read(|list| proposal(list, id));
-        let held = held.and_then(|held| held.proposal);
-        if held.is_some_and(|held| held.number >= heard.number) {
+        let is_new = |list: &List| is_unheard(list, id, heard.number);
+        if !self.shared().read(is_new) {
             return Ok(());
         }
         let proposed = SharedSetUpProposal {
@@ -657,6 +690,21 @@ impl ProfileRuntime {
             .set(&format!("{PROPOSAL}{id}"), proposed.encode_to_vec())
             .map(drop)
             .map_err(|error| error.to_wire())
+    }
+
+    /// Has the next sandbox of the repository at `address` work out again how
+    /// it is set up. The copies made of it are deleted as any that is not in
+    /// use, and so is a machine one is being made on.
+    pub(crate) fn forget_set_up(&self, address: &str) -> Result<(), wire::Error> {
+        let changes = self.shared().read(|list| forgotten(list, address));
+        for (name, value) in changes {
+            let kept = match value {
+                Some(value) => self.shared().set(&name, value).map(drop),
+                None => self.shared().delete(&name).map(drop),
+            };
+            kept.map_err(|error| error.to_wire())?;
+        }
+        Ok(())
     }
 
     /// A person answers the proposal with `number` of the sandbox `id`.
@@ -747,14 +795,6 @@ impl ProfileRuntime {
     }
 }
 
-fn left_behind(said: &str) -> String {
-    format!(
-        "It worked, but it left something secret of the person's on the disk, which every later \
-         sandbox would start with:\n{said}\nRead a secret from the environment or the `.env` file \
-         where it is needed, each time, and have the setup write none of it anywhere else."
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -792,6 +832,67 @@ mod tests {
         for run in runs {
             assert_eq!(read(&written(&SetUpRun::default(), &run)), run);
         }
+    }
+
+    /// One agent's script was said no to, and another found that it cannot be
+    /// set up. Neither is asked about again, and the next one tries.
+    #[test]
+    fn a_setup_that_is_forgotten_is_worked_out_by_the_next_agent() {
+        const SHOP: &str = "github.com/acme/shop";
+        let (first, second) = (HostId::from_u128(1), HostId::from_u128(2));
+        let mut list = List::default();
+        let mut now = 0;
+        let mut change = |list: &mut List, name: String, value: Option<Vec<u8>>| {
+            now += 1;
+            if let Some(entry) = list.change(&name, value, now, [1; 16]).unwrap() {
+                list.take(name, entry);
+            }
+        };
+        let proposed = |number, script| {
+            let proposal = SetUpProposal {
+                number,
+                script,
+                ..SetUpProposal::default()
+            };
+            SharedSetUpProposal {
+                repository: SHOP.into(),
+                proposal: Some(proposal),
+            }
+        };
+        let known = SharedSetUp {
+            run: Some(SetUpRun::default()),
+            ..SharedSetUp::default()
+        };
+        let other = no_name("github.com/acme/shop/web", "5e1f");
+        for (id, held) in [
+            (first, proposed(2, Some(Default::default()))),
+            (second, proposed(1, None)),
+        ] {
+            change(
+                &mut list,
+                format!("{PROPOSAL}{id}"),
+                Some(held.encode_to_vec()),
+            );
+        }
+        change(&mut list, no_name(SHOP, "5e1f"), Some(b"no".to_vec()));
+        change(&mut list, other.clone(), Some(b"no".to_vec()));
+        change(&mut list, format!("{SCRIPT}{SHOP}"), Some(Vec::new()));
+        change(
+            &mut list,
+            format!("{SET_UP}{SHOP}"),
+            Some(known.encode_to_vec()),
+        );
+        assert!(!sets_up_first(&list, SHOP));
+
+        for (name, value) in forgotten(&list, SHOP) {
+            change(&mut list, name, value);
+        }
+        assert!(sets_up_first(&list, SHOP));
+        assert_eq!(not_set_up(&list, SHOP), None);
+        assert!(list.get(&other).is_some(), "of a repository inside it");
+        let unheard = [(first, 2), (first, 3), (second, 1)];
+        let unheard = unheard.map(|(id, number)| is_unheard(&list, id, number));
+        assert_eq!(unheard, [false, true, false]);
     }
 
     /// Two devices, one of which was the person's old laptop.

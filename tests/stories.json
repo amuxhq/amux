@@ -673,6 +673,11 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.chat-offline",
+      "shows": "A chat whose sandbox is on a computer that is offline.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.chat-getting-ready",
       "shows": "A chat whose sandbox starts once the person’s computer is ready.",
       "clients": ["phone", "terminal", "desktop"]
@@ -1356,6 +1361,11 @@
     {
       "name": "chat.signed-out",
       "shows": "The provider refused its sign-in: over the composer, that it did, with Sign In.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "chat.worktree",
+      "shows": "A chat whose agent works in a worktree of the repository, which it is told apart by.",
       "clients": ["phone", "terminal", "desktop"]
     },
     {

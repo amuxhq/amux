@@ -133,7 +133,8 @@ and the permission is the one it goes back to when you approve the plan.
 ## Chatting
 
 Press Enter on an agent to open its chat. The header shows the agent's name,
-its folder and device, and `[Diff +42 −7]`: the lines it has changed.
+whether it works in your folder, a worktree or on another device, its branch and
+folder, and `[Diff +42 −7]`: the lines it has changed.
 
 - **Enter** sends your message. While the agent is working, it waits in a
   queue just above the box and goes in when the current turn ends. Press ↑ in

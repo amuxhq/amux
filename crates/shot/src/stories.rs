@@ -261,6 +261,7 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.set-up-script", sandboxes::set_up_script),
         story("sandboxes.chat-memory", sandboxes::chat_memory),
         story("sandboxes.chat-waits", sandboxes::chat_waits),
+        story("sandboxes.chat-offline", sandboxes::chat_offline),
         story(
             "sandboxes.chat-getting-ready",
             sandboxes::chat_getting_ready,
@@ -367,6 +368,7 @@ pub fn all() -> Vec<Story> {
         story("chat.away", chats::away),
         story("chat.exited", chats::exited),
         story("chat.signed-out", chats::signed_out),
+        story("chat.worktree", sandboxes::chat_worktree),
         story("chat.overview", chats::overview),
         story("chat.overview-stop", chats::overview_stop),
         story("chat.settings", chats::settings),

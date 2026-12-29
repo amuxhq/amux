@@ -145,7 +145,9 @@ you've paired and how this Mac reaches each one. Click a device for its
 details: its coding tools and whether they're signed in, when you paired it, when
 it was last connected, and its addresses. You can
 [sign a tool in](../get-started/add-another-computer.md#sign-in-its-coding-tools)
-on any of them from here, and update one that has a newer version out.
+on any of them from here, and update one that has a newer version out. A computer
+that can run [sandboxes](sandboxes.md) and isn't set up for them offers
+**Set Up** here too.
 
 **Ready to pair** lists devices running amux that you haven't paired yet. A dot
 on the devices button says a new one has turned up, and goes once you've

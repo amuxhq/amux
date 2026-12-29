@@ -18,7 +18,7 @@ use crate::screen::FromApp;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::words::fleet::{Stands, called, stands};
-use crate::words::{self, keys_said, offer};
+use crate::words::{keys_said, offer};
 use crate::{icons, open_chat};
 
 /// Its parts stand over the columns below them, and move with them. It keeps
@@ -146,7 +146,7 @@ const TABS_LEAST: f32 = 180.0;
 /// About what the button that restarts the app takes.
 const RESTART: f32 = 135.0;
 
-/// The widest the device's name is beside the agent's, where a quarter of the
+/// The widest where it works is beside the agent's, where a quarter of the
 /// room is no more than that.
 const DEVICE_MOST: f32 = 100.0;
 
@@ -158,7 +158,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, room: f32, opens: &Open
     let quiet = |said: &str, ink| words(span(said.to_owned(), ROW, ink)).lines(1);
     let slash = || quiet("/", QUATERNARY).stiff();
     let card = agent.card.as_ref();
-    let device = card.filter(|card| !card.host.is_empty() && room >= 260.0);
+    let device = card.filter(|card| !card.whereabouts.is_empty() && room >= 260.0);
     let placed = card.filter(|_| room >= 160.0);
     let slashes = placed.map_or(0.0, |_| 50.0) + agent.parent.as_ref().map_or(0.0, |_| 35.0);
     let device_most = DEVICE_MOST.max(room / 4.0);
@@ -214,7 +214,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, room: f32, opens: &Open
         .name(name),
         maybe(device, |card| {
             let tag = words(span(
-                words::device(&card.host).to_owned(),
+                card.whereabouts.clone(),
                 CAPTION.weight(MEDIUM),
                 SECONDARY,
             ));

@@ -1,5 +1,5 @@
 
-  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                            desk is offline │ [Home]
+  keeper │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                            desk is offline │ [Home]
 
 
 

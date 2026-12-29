@@ -73,6 +73,8 @@ fn coding_tools(screens: &Screens) {
     w.pair(phone, studio);
     w.at_provider("claude", ADA, |account| account.plan = "Max".to_owned());
     shown::tools(atlas, ADA);
+    phone.sandboxes(|at| at.on = true);
+    atlas.says_of_sandboxes(Some(shown::offered("ada", wire::RootAccess::Free, "")));
     let locked = wire::program_sign_in_card::State::Locked(true);
     studio.sandboxes(|at| {
         at.sign_ins.insert("claude".to_owned(), vec![locked]);

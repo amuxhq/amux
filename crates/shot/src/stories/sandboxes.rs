@@ -604,6 +604,30 @@ pub fn chat_waits(theme: Theme) -> Shown {
     seen.into()
 }
 
+pub fn chat_offline(theme: Theme) -> Shown {
+    let (mut seen, sandbox, _) = in_chat(theme);
+    let said = shown::on_an_offline_computer(seen.here, sandbox.host_id());
+    seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
+}
+
+/// An agent here in a worktree.
+pub fn chat_worktree(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    let here = seen.here;
+    let folder = here.worktree("src/shop", "cart-totals");
+    let agent = here.agent_in("cart-totals", &format!("~/{folder}"));
+    here.say(&agent, TASK);
+    let done =
+        "Each line was rounded before the sum. Now only the sum is, and the cart tests pass.";
+    here.agent_says(&agent, done);
+    seen.w.settle();
+    seen.open(&agent);
+    seen.into()
+}
+
 pub fn chat_getting_ready(theme: Theme) -> Shown {
     let (mut seen, sandbox, _) = in_chat(theme);
     let said = shown::waits_for_a_computer(&mut seen.w, seen.here, sandbox.host_id());

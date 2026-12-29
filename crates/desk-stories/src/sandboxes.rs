@@ -162,6 +162,7 @@ pub const SCENES: &[Scene] = &[
     a_shared_file,
     instructions_and_skills,
     in_its_chat,
+    in_a_worktree,
     starting_slowly,
     tools_beside_it,
     cannot_start,
@@ -384,6 +385,25 @@ fn in_its_chat(screens: &Screens) {
     let said = shown::waits_for_a_computer(&mut at.window.w, of, sandbox);
     at.sandbox_is(|at| *at = said);
     at.show(screens, "sandboxes.chat-getting-ready");
+    let sandbox = at.sandbox.host_id();
+    let said = shown::on_an_offline_computer(of, sandbox);
+    at.sandbox_is(|at| *at = said);
+    at.show(screens, "sandboxes.chat-offline");
+}
+
+/// An agent on the Mac in a worktree.
+fn in_a_worktree(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let mac = at.mac;
+    let folder = mac.worktree("src/shop", "cart-totals");
+    let agent = titled(mac, "claude", &folder, "Round the cart totals once");
+    let done =
+        "Each line was rounded before the sum. Now only the sum is, and the cart tests pass.";
+    finishes(mac, &agent, "Round the cart totals once, at the end.", done);
+    at.window.w.settle();
+    let chat = at.mac.chat(&agent);
+    at.window.go(DeskIntent::OpenChat(chat));
+    at.show(screens, "chat.worktree");
 }
 
 /// A message waits for a start that is slow, or refused.

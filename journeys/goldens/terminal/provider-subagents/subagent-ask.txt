@@ -1,5 +1,5 @@
 
-  Check the journal's retention │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                       [Home]
+  Check the journal's retention │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                       [Home]
 
 
 

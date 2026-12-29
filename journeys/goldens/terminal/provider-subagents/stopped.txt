@@ -1,5 +1,5 @@
 
-  Read the store's migrations │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk               stopped │ [Home]
+  Read the store's migrations │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work               stopped │ [Home]
 
 
 

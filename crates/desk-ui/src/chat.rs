@@ -3,7 +3,7 @@
 
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
-use app_core::{Act, ChatPane};
+use app_core::{Act, AwayReason, ChatPane, ChatProblem, Notice};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::rect;
@@ -165,6 +165,19 @@ fn notices(chat: &ChatPane, mac: bool) -> El<Do> {
     let gone = chat.gone.map(|gone| says::gone(gone).to_owned());
     let resumes = chat.composer.mode == ui_state::Composer::Resume;
     let problem = view.problem.as_ref();
+    let away = problem.filter(|_| gone.is_none()).and_then(|it| {
+        let why = match it {
+            ChatProblem::HostAway { away, .. } | ChatProblem::ExitedAway { away, .. } => *away,
+            ChatProblem::Detached { .. } => AwayReason::Offline,
+            _ => return None,
+        };
+        Some(notice_card(&Notice {
+            title: says::problem(it, resumes, here(mac))?,
+            waits: why == AwayReason::Offline,
+            ..Notice::default()
+        }))
+    });
+    let problem = problem.filter(|_| away.is_none());
     let problem = gone.or_else(|| problem.and_then(|it| says::problem(it, resumes, here(mac))));
     let not_read = view.not_read.as_ref().map(says::not_read);
     let opening = view.opening.as_ref();
@@ -180,10 +193,11 @@ fn notices(chat: &ChatPane, mac: bool) -> El<Do> {
         .gap(8.0)
         .side(Align::Start)
     });
-    if problem.is_none() && not_read.is_none() && failed.is_nothing() {
+    if away.is_none() && problem.is_none() && not_read.is_none() && failed.is_nothing() {
         return nothing();
     }
-    column([maybe(problem, quiet), maybe(not_read, quiet), failed]).gap(4.0)
+    let said = column([maybe(problem, quiet), maybe(not_read, quiet), failed]).gap(4.0);
+    column([maybe(away, |card| card), said]).gap(8.0)
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 
-  fix-login │ / · studio                                                studio is offline │ [Home]
+  fix-login │ studio · /                                                studio is offline │ [Home]
 
 
 

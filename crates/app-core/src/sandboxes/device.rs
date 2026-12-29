@@ -76,8 +76,8 @@ pub(crate) fn may_yet_say(profile: &ProfileId, host: &[u8], told: &Told) -> bool
     host.is_none_or(|host| host.platform() == Platform::Linux && host.sandboxes.is_none())
 }
 
-/// That a computer just set up or added can run sandboxes, and the button that
-/// has it do so.
+/// That a computer can run sandboxes, and the button that has it do so: where
+/// it was just set up or added, and on its own page.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CanRun {
     pub title: String,
@@ -404,6 +404,25 @@ impl Sandboxes {
         rows.extend(gone);
         rows.sort_by_key(|(here, row)| (!here, row.cannot, row.name.to_lowercase()));
         rows.into_iter().map(|(_, row)| row).collect()
+    }
+
+    /// On the computer's own page, what its row among the providers says of it.
+    pub(crate) fn on_its_page(
+        &self,
+        profile: &ProfileId,
+        host: &HostEntry,
+        told: &Told,
+    ) -> Option<CanRun> {
+        let Some(Standing::Offered(_)) = said(host)?.standing else {
+            return None;
+        };
+        let known = Known::of(profile, told)?;
+        let row = self.computer(profile, known, host)?;
+        Some(CanRun {
+            title: format!("{} can run sandboxes", known.computer(host.host_id(), true)),
+            detail: row.line,
+            set_up: row.button?,
+        })
     }
 
     /// None for one that has not said yet whether it can.

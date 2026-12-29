@@ -323,7 +323,7 @@ fn device(doc: &mut Doc, row: &DeviceRow, open: bool, column: usize, now_ms: i64
         .offer("restore", &row.restore)
         .careful("unpair", &row.unpair)
         .careful("remove", &row.remove);
-    if row.tools.is_empty() {
+    if row.tools.is_empty() && row.sandboxes.is_none() {
         return;
     }
     // Looking at them has the device look too, so it waits for being asked.
@@ -339,6 +339,9 @@ fn device(doc: &mut Doc, row: &DeviceRow, open: bool, column: usize, now_ms: i64
         for does in tool.buttons.iter().chain(&tool.menu) {
             doc.offer(&super::sandboxes::verb(does), &does.act);
         }
+    }
+    if let Some(can) = &row.sandboxes {
+        super::sandboxes::can_run(doc, can);
     }
 }
 

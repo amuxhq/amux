@@ -1,5 +1,5 @@
 
-  filer │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                               [Home]
+  filer │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                               [Home]
 
 
 

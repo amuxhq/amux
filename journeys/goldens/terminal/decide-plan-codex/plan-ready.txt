@@ -1,5 +1,5 @@
 
-  planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                       [Home]
+  planner-codex │ desk · /tmp/journey/aj-xxxxxxxx/net/desk/work                                       [Home]
 
 
 

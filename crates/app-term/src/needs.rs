@@ -4,14 +4,13 @@
 //! every letter.
 
 use app_core::new_agent::{NeedsCard, NewAgentView};
-use app_core::sandboxes::{SandboxButton, SandboxNotice};
-use app_core::{Act, ChatPane, Offer};
+use app_core::{Act, Button, ChatPane, Notice, Offer};
 
 /// Drawn from top to bottom in this order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Needs {
     pub card: Option<NeedsCard>,
-    pub notice: Option<SandboxNotice>,
+    pub notice: Option<Notice>,
     /// Which of [`Needs::presses`] the keys are on.
     pub on: Option<usize>,
 }
@@ -24,7 +23,7 @@ impl Needs {
         }
     }
 
-    pub(crate) fn of_notice(notice: Option<&SandboxNotice>) -> Self {
+    pub(crate) fn of_notice(notice: Option<&Notice>) -> Self {
         Self {
             notice: notice.cloned(),
             ..Self::default()
@@ -36,18 +35,18 @@ impl Needs {
         let used = chat.keys_in_use.as_ref().map(|it| {
             let doing = it.doing.iter().map(|said| format!("Sending {said}"));
             let mut said = it.reading.iter().cloned().chain(doing);
-            SandboxNotice {
+            Notice {
                 title: said.next().unwrap_or_default(),
                 detail: Some(said.collect::<Vec<_>>().join("\n")).filter(|more| !more.is_empty()),
                 waits: true,
-                starts_from_ms: None,
                 buttons: match it.stop {
                     Offer::Hidden => Vec::new(),
-                    ref stop => vec![SandboxButton {
+                    ref stop => vec![Button {
                         label: "Stop".to_owned(),
                         act: stop.clone(),
                     }],
                 },
+                ..Notice::default()
             }
         });
         Self::of_notice(chat.sandbox.as_ref().or(used.as_ref()))

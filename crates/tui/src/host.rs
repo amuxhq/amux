@@ -125,6 +125,7 @@ impl Host {
             | Effect::OpenProxy { .. }
             | Effect::CloseProxy { .. }
             | Effect::GuardSecrets { .. }
+            | Effect::SayWhatOpens { .. }
             | Effect::LetIn { .. }
             | Effect::PageFile { .. }
             | Effect::KeepPreviewData { .. }

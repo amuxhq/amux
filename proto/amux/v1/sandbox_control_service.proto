@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/sandbox.proto";
+import "amux/v1/usage.proto";
 
 // What a device asks a sandbox it controls that no ordinary computer is
 // ever asked.
@@ -14,6 +15,9 @@ import "amux/v1/sandbox.proto";
 service SandboxControlService {
   // What the sandbox says of itself, now and on every change.
   rpc WatchSandbox(WatchSandboxRequest) returns (stream WatchSandboxResponse);
+  // What its agents used, for its devices to keep: they answer for it while
+  // it sleeps, and once it is gone. Now, and again whenever there is more.
+  rpc FollowActivity(FollowActivityRequest) returns (stream FollowActivityResponse);
   // Keeps it awake while the call is open: the person is typing in one of
   // its chats, or has one of its terminals open. Refused with UNAVAILABLE
   // once it is going to sleep. The one answer says it is held.
@@ -32,6 +36,23 @@ message WatchSandboxResponse {
   SandboxState state = 1;
 }
 
+message FollowActivityRequest {
+  // The newest quarter of an hour the caller holds something of, by when it
+  // starts: what was used in it may have grown since. Zero for everything.
+  int64 since_ms = 1;
+}
+
+message FollowActivityResponse {
+  // Where a quarter of an hour starts. The rows are everything used from there
+  // on, in place of whatever the caller holds of that time.
+  int64 from_ms = 1;
+  // `bucket` counts quarters of an hour from `from_ms`. `cost_micros` is only
+  // ever the provider's own word: who keeps the rows has a price list.
+  repeated ActivityRow rows = 2;
+  repeated ActivityAgent agents = 3;
+  repeated ActivityAccount accounts = 4;
+}
+
 message HoldAwakeRequest {}
 
 message HoldAwakeResponse {}
@@ -46,6 +67,9 @@ message TellSetUpRequest {
   string failed = 2;
   // When it was tried: of two that failed alike each is told.
   int64 began_at_ms = 3;
+  // The agent did not propose what failed: it is what new sandboxes are set up
+  // with, and the agent's own started there.
+  bool is_in_use = 4;
 }
 
 message TellSetUpResponse {}

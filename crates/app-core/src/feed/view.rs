@@ -1,10 +1,11 @@
 use ui_state::{AgentKey, Key};
 
 use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
+use crate::fleet::worktree::not_copied;
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, SessionFollow, Shared, Told, memos_off};
 use crate::{
-    Act, ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Offer, Placement, Row,
-    RowKind,
+    Act, ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, NoticeReason, NoticeSeverity,
+    Offer, Placement, Row, RowKind,
 };
 
 /// A chat's rows in order, oldest first.
@@ -81,10 +82,13 @@ impl Keyed for Row {
     }
 }
 
+/// The files the agent's worktree went without, in words, and since when.
+type NotCopied = (String, Vec<String>, i64);
+
 /// The rows as last built. Building them again costs only what changed.
 #[derive(Debug, Default)]
 pub(super) struct Built {
-    from: Option<(u64, u64, Option<i64>)>,
+    from: Option<(u64, u64, Option<i64>, Option<NotCopied>)>,
     cache: FeedCache,
     rows: FeedRows,
 }
@@ -92,11 +96,17 @@ pub(super) struct Built {
 impl Built {
     /// `ready` is a repository whose sandboxes start ready by what this
     /// chat's agent proposed, and since when.
-    fn level(&mut self, feed: &Feed, session: &SessionFollow, ready: Option<(String, i64)>) {
+    fn level(
+        &mut self,
+        feed: &Feed,
+        session: &SessionFollow,
+        ready: Option<(String, i64)>,
+        not_copied: Option<NotCopied>,
+    ) {
         let state = session.state();
         let at = ready.as_ref().map(|(_, at)| *at);
-        let from = (state.window(), feed.folded, at);
-        if self.from == Some(from) {
+        let from = Some((state.window(), feed.folded, at, not_copied.clone()));
+        if self.from == from {
             return;
         }
         // A row that reads the same is the same one, so a list that is
@@ -120,17 +130,43 @@ impl Built {
                 rows.insert(stands, Shared::new(ready_row(repository, at_ms, order)));
             }
         }
+        // It came of making the worktree, before anything was said.
+        if let Some(not_copied) = not_copied
+            && !state.transcript().has_older()
+        {
+            rows.insert(0, Shared::new(not_copied_row(not_copied)));
+        }
         self.rows = Shared::new(rows);
-        self.from = Some(from);
+        self.from = from;
     }
 }
 
 fn ready_row(repository: String, at_ms: i64, order: u64) -> Row {
+    own_row(
+        "set-up-ready",
+        RowKind::SetUpReady { repository },
+        at_ms,
+        order,
+    )
+}
+
+fn not_copied_row((title, lines, at_ms): NotCopied) -> Row {
+    let kind = RowKind::Notice {
+        reason: NoticeReason::Agent,
+        severity: NoticeSeverity::Warning,
+        title,
+        text: lines.join("\n"),
+    };
+    own_row("not-copied", kind, at_ms, 0)
+}
+
+/// A row amux says itself, which no item of the conversation holds.
+fn own_row(id: &str, kind: RowKind, at_ms: i64, order: u64) -> Row {
     Row {
-        id: "set-up-ready".into(),
+        id: id.into(),
         order,
         at_ms,
-        kind: RowKind::SetUpReady { repository },
+        kind,
         run: None,
         placement: Placement::Own,
         decision: None,
@@ -155,13 +191,20 @@ impl Feed {
     pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
         let session = told.session(chat)?;
         let ready = crate::sandboxes::proposal::ready(chat, told);
+        let fleet = told.fleet_so_far(&chat.profile);
+        let not_copied = fleet
+            .and_then(|fleet| fleet.agent(&chat.agent))
+            .and_then(|agent| {
+                let (said, lines) = not_copied(agent.worktree.as_ref()?)?;
+                Some((said, lines, agent.created_at_ms))
+            });
         Some(if memos_off() {
             let mut anew = Built::default();
-            anew.level(self, session, ready);
+            anew.level(self, session, ready, not_copied);
             anew.rows
         } else {
             let mut built = self.built.borrow_mut();
-            built.level(self, session, ready);
+            built.level(self, session, ready, not_copied);
             built.rows.clone()
         })
     }

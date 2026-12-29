@@ -9,11 +9,9 @@ use wire::{
 };
 
 use super::view::{Amount, SheetField};
-use super::{
-    Known, ProviderRow, SandboxButton, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words,
-};
+use super::{Known, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words};
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
-use crate::{Offer, Why};
+use crate::{Button, Offer, Why};
 
 const MEMORY_GB: [u32; 17] = [
     2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512,
@@ -84,7 +82,7 @@ pub(crate) fn may_yet_say(profile: &ProfileId, host: &[u8], told: &Told) -> bool
 pub struct CanRun {
     pub title: String,
     pub detail: String,
-    pub set_up: SandboxButton,
+    pub set_up: Button,
 }
 
 /// None where that can't be done, or somebody has.
@@ -100,7 +98,7 @@ pub(crate) fn can_run(profile: &ProfileId, host: &[u8], told: &Told) -> Option<C
             known.computer(host.host_id(), true)
         ),
         detail: format!("Give an agent a machine of its own {there}"),
-        set_up: SandboxButton {
+        set_up: Button {
             label: "Set Up".to_owned(),
             act: super::ready(profile, set_up),
         },
@@ -360,10 +358,10 @@ impl Sandboxes {
         host: &HostEntry,
         label: &str,
         act: SandboxesAct,
-    ) -> SandboxButton {
+    ) -> Button {
         match host.reachable() {
             true => self.button(profile, label, act),
-            false => SandboxButton {
+            false => Button {
                 label: label.to_owned(),
                 act: Offer::Disabled(Why::OutOfReach),
             },
@@ -611,7 +609,7 @@ impl Sandboxes {
             () => None,
         };
         sheet.buttons.push(match why {
-            Some(why) => SandboxButton {
+            Some(why) => Button {
                 label: label.to_owned(),
                 act: Offer::Disabled(why),
             },

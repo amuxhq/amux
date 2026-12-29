@@ -16,7 +16,6 @@ pub struct Cloud {
     pub company: &'static str,
     /// Where they make a key.
     pub key_page: &'static str,
-    pub billing_page: &'static str,
     pub status_page: &'static str,
 }
 
@@ -27,7 +26,6 @@ pub static CLOUDS: [Cloud; 3] = [
         name: "Fly Sprites",
         company: "Fly",
         key_page: "https://fly.io/dashboard/personal/sprites/tokens",
-        billing_page: "https://fly.io/dashboard/personal/billing",
         status_page: "https://status.flyio.net",
     },
     Cloud {
@@ -36,7 +34,6 @@ pub static CLOUDS: [Cloud; 3] = [
         name: "E2B",
         company: "E2B",
         key_page: "https://console.e2b.dev/?tab=keys",
-        billing_page: "https://console.e2b.dev/?tab=billing",
         status_page: "https://status.e2b.dev",
     },
     Cloud {
@@ -47,7 +44,6 @@ pub static CLOUDS: [Cloud; 3] = [
         // Its narrowest kind of key, "ci", is enough: it deletes only what it
         // made.
         key_page: "https://boat.dev/dashboard?tab=api-keys",
-        billing_page: "https://boat.dev/dashboard?tab=billing",
         status_page: "https://status.boat.dev",
     },
 ];

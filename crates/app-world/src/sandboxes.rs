@@ -130,6 +130,7 @@ pub(crate) fn answer(
             | Request::FindFile(_)
             | Request::PreviewDeleteSandbox(_)
             | Request::DisconnectSandboxProvider(_)
+            | Request::ReadProviderUsage(_)
             | Request::StartTask(_)
             | Request::AnswerSetUp(_)
             | Request::SetRepositorySize(_)
@@ -340,6 +341,9 @@ pub(crate) fn answer(
         }
         Request::DisconnectSandboxProvider(_) => {
             done!(DisconnectSandboxProvider)
+        }
+        Request::ReadProviderUsage(_) => {
+            done!(ReadProviderUsage)
         }
         Request::StartTask(_) => done!(StartTask),
         Request::AnswerSetUp(_) => done!(AnswerSetUp),

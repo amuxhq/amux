@@ -19,6 +19,7 @@ mod connect;
 mod in_sandboxes;
 mod mac_app;
 mod machine;
+mod own_server;
 mod pairing;
 mod panics;
 mod profiles;
@@ -101,8 +102,7 @@ enum Command {
         cwd: Option<PathBuf>,
         /// Start it in a new worktree of the directory's repository, on a
         /// new branch named after it, so it works without touching your
-        /// checkout. A repository that uses wt gets a wt tree, and the
-        /// worktree goes when its last agent is deleted.
+        /// checkout. The worktree goes when its last agent is deleted.
         #[arg(long, group = "apart")]
         worktree: bool,
         /// Start it in a sandbox: a machine of its own in the cloud or on
@@ -471,6 +471,9 @@ enum InSandbox {
     Apply,
     /// Say whose this machine is, for a device that never heard of it.
     Whose,
+    /// Have it sleep now if nothing goes on in it: the computer it is on is
+    /// short of memory.
+    Rest,
     /// Take everything of a person's off this machine, which only set their
     /// repository up, so that its disk can be kept.
     Clean,
@@ -561,14 +564,14 @@ enum Internal {
     },
     /// Host one virtual machine: the folder says what it is made of. With
     /// `--asleep` it waits to be told what to load.
-    #[cfg(target_os = "macos")] // out of scope elsewhere: servers use Firecracker
+    #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes
     Machine {
         dir: PathBuf,
         #[arg(long)]
         asleep: bool,
     },
     /// In a virtual machine on a Mac: have the Mac open its connections.
-    #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
+    #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes
     Network,
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
@@ -622,11 +625,11 @@ fn main() -> ExitCode {
             panics::directory(&dir);
             ExitCode::from(agent::main(dir, agent::Websites::default()).clamp(0, 255) as u8)
         }
-        #[cfg(target_os = "macos")] // out of scope elsewhere: servers use Firecracker
+        #[cfg(target_os = "macos")] // out of scope on Windows: holding sandboxes
         Command::Internal {
             command: Internal::Machine { dir, asleep },
         } => report(machine::run(&dir, asleep)),
-        #[cfg(target_os = "linux")] // out of scope elsewhere: machines run Linux
+        #[cfg(target_os = "linux")] // out of scope on Windows: holding sandboxes
         Command::Internal {
             command: Internal::Network,
         } => report(block_on(vm_net::serve(machine::say_ready))),
@@ -934,6 +937,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         command: InSandbox::Whose,
                     },
             } => sandbox::whose(&config),
+            Command::Internal {
+                command:
+                    Internal::Sandbox {
+                        command: InSandbox::Rest,
+                    },
+            } => Ok(node::sandboxed::sleep_early(&config.root)?),
             Command::Internal {
                 command:
                     Internal::Sandbox {

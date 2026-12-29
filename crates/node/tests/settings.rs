@@ -150,8 +150,8 @@ fn experiment_tables(install: &Install) -> Vec<String> {
         .unwrap()
 }
 
-/// With no registered experiments, a daemon starts with no experiment tables,
-/// serves an empty experiments list, and refuses unknown names on update.
+/// A daemon nobody turned an experiment on for has none of their tables, lists
+/// each as off, and refuses a name it doesn't know.
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_experiments_are_refused_and_no_tables_are_created() {
     let desk = Install::new();
@@ -165,7 +165,7 @@ async fn unknown_experiments_are_refused_and_no_tables_are_created() {
         .into_inner()
         .settings
         .unwrap();
-    assert!(current.experiments.is_empty());
+    assert!(current.experiments.iter().all(|one| !one.enabled));
     let refused = door
         .update_settings(Request::new(UpdateSettingsRequest {
             experiments: Some(wire::ExperimentList {
@@ -476,7 +476,8 @@ async fn an_unknown_experiment_name_wants_no_restart() {
         .into_inner()
         .settings
         .unwrap();
-    assert!(settings.experiments.is_empty());
+    let mut listed = settings.experiments.iter();
+    assert!(listed.all(|one| !one.enabled && one.name != "teleport"));
 
     drop(restart);
     daemon.shutdown().await.unwrap();

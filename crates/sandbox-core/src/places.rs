@@ -124,7 +124,7 @@ impl<T: Copy + PartialEq> Places<T> {
 
     /// The account has this now.
     pub fn listed(&mut self, listing: &Listing, now: Ms) {
-        let is_up = |power| !matches!(power, Power::Asleep | Power::Broken);
+        let is_up = |power| !matches!(power, Power::Asleep | Power::Paused | Power::Broken);
         let machines = listing.machines.iter();
         let up = machines.filter(|machine| is_up(machine.power)).count();
         self.is_free |= up < *self.up.get_or_insert(up);
@@ -182,6 +182,8 @@ mod tests {
             default_size: size,
             sizes: vec![size],
             resizes: false,
+            base: None,
+            updates: None,
         }
     }
 

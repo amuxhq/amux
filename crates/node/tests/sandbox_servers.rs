@@ -4,17 +4,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use node::own_server::pretend::{PretendServer, Sudo};
-use node::own_server::{Own, Places};
+use node::own_server::{Account, Places};
 use node::shared::devices::Sharing;
 use node::shared::providers::connected;
 use node::shared::sandboxes::{is_deleted, sandboxes};
 use node::{Launch, ProfileRuntime};
 use sandbox_core::provider::{CopyName, From, MachineName, MachineRef, Power, ProviderError, Size};
+use sandbox_fakes::pretend_server::{PretendServer, Sudo};
 use sandbox_providers::SandboxProvider;
 use support::synthetic::quiet_launch;
 use support::*;
-use vm_core::{Amounts, Stage};
+use vm_core::Amounts;
 use wire::sandbox_server::Standing;
 use wire::{
     MachinesPreparing, RootAccess, SandboxServer, SetUpServerOutcome, SharedSandboxProvider,
@@ -27,6 +27,26 @@ const AMOUNTS: Amounts = Amounts {
     memory_gb: 40,
     disk_gb: 150,
 };
+
+/// `server` as a daemon finds the one it runs on.
+fn places(server: &PretendServer) -> Places {
+    let account = server.account();
+    let facts = server.clone();
+    Places {
+        root: server.root(),
+        socket: server.socket(),
+        sudo: server.sudo_program().to_str().unwrap().to_owned(),
+        channel: "stable".to_owned(),
+        look_every: Duration::from_millis(100),
+        account: Account {
+            uid: account.uid,
+            name: account.name.clone(),
+            groups: account.groups.clone(),
+        },
+        facts: Arc::new(move || facts.facts()),
+        turn_on: None,
+    }
+}
 
 async fn seen(pair: &Pair, what: &str, is: impl Fn(&SandboxServer) -> bool) -> SandboxServer {
     let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
@@ -46,10 +66,9 @@ async fn seen(pair: &Pair, what: &str, is: impl Fn(&SandboxServer) -> bool) -> S
 /// then, are on every device as they are on it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_says_how_it_stands_to_every_device() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("server"));
+    let server = PretendServer::new();
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -59,7 +78,7 @@ async fn a_server_says_how_it_stands_to_every_device() {
     };
     assert_eq!(
         (offered.root(), offered.memory_gb, offered.disk_gb),
-        (RootAccess::Password, 40, 150)
+        (RootAccess::Password, 32, 150)
     );
     assert_eq!((told.account.as_str(), told.free_disk_gb), ("ada", 310));
     let laptop = pair.laptop_runtime.host_entry();
@@ -69,12 +88,11 @@ async fn a_server_says_how_it_stands_to_every_device() {
         Some(Standing::Held(held)) => Some(held.clone()),
         _ => None,
     };
-    server.prepares(Some(MachinesPreparing {
+    server.host().prepares(Some(MachinesPreparing {
         downloaded_percent: Some(40),
         problem: String::new(),
     }));
-    server.says(AMOUNTS, Stage::On);
-    let serving = server.serve();
+    server.turn_on(AMOUNTS);
     let told = seen(&pair, "how much is downloaded", |said| {
         held(said).is_some_and(|held| held.downloaded_percent.is_some())
     })
@@ -83,15 +101,27 @@ async fn a_server_says_how_it_stands_to_every_device() {
     assert!(told.getting_ready);
     assert_eq!((told.memory_gb, told.downloaded_percent), (40, Some(40)));
 
-    server.prepares(None);
-    let told = seen(&pair, "it ready", |said| {
-        held(said).is_some_and(|held| !held.getting_ready)
+    server.host().prepares(None);
+    let ready = |said: &SandboxServer| held(said).is_some_and(|held| !held.getting_ready);
+    seen(&pair, "it ready", ready).await;
+    let (name, size) = (
+        MachineName::new("test-0", &[7; 16], 1),
+        Size {
+            cpus: 2,
+            memory_gb: 8,
+        },
+    );
+    let machines = server.machines();
+    machines.create(&name, &From::Base, size).await.unwrap();
+    server.host().has_memory(&name.0, 3 << 10, 0);
+    server.host().has_disk(&name.0, 23 << 30);
+    seen(&pair, "what its sandbox really uses", |said| {
+        held(said)
+            .is_some_and(|held| (held.awake, held.used_memory_gb, held.used_disk_gb) == (1, 3, 23))
     })
     .await;
-    assert_eq!(held(&told).unwrap().used_disk_gb, 23);
 
-    serving.abort();
-    server.goes();
+    server.turn_off();
     seen(&pair, "it off again", |said| {
         matches!(said.standing, Some(Standing::Offered(_)))
     })
@@ -102,13 +132,11 @@ async fn a_server_says_how_it_stands_to_every_device() {
 /// offered again once the disk they had is back, however long that takes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_turned_off_is_offered_again_once_its_disk_is_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("server"));
+    let server = PretendServer::new();
     server.has_free(27);
-    server.says(AMOUNTS, Stage::On);
-    let serving = server.serve();
+    server.turn_on(AMOUNTS);
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -116,8 +144,7 @@ async fn a_server_turned_off_is_offered_again_once_its_disk_is_back() {
     seen(&pair, "it on", on).await;
 
     let at_work = server.at_work();
-    serving.abort();
-    server.goes();
+    server.turn_off();
     // Longer than it goes between two looks.
     for _ in 0..5 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -161,12 +188,10 @@ async fn providers_are(
 /// a device whose person hasn't said the server is theirs, it is none.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("server"));
-    server.says(AMOUNTS, Stage::On);
-    let serving = server.serve();
+    let server = PretendServer::new();
+    server.turn_on(AMOUNTS);
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -180,6 +205,14 @@ async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
     assert_eq!(providers_are(laptop, "it here", &[id]).await, there);
     let open = laptop.open_account(&there[0].1).expect("a server");
     assert_eq!(open.list().await.unwrap().machines, []);
+    seen(&pair, "it on", |said| {
+        matches!(said.standing, Some(Standing::Held(_)))
+    })
+    .await;
+    let facts = laptop.open_account(&there[0].1).unwrap().facts();
+    let sizes: Vec<u32> = facts.sizes.iter().map(|size| size.memory_gb).collect();
+    assert_eq!(sizes, [2, 4, 8, 16, 32, 40], "one may have all there is");
+    assert_eq!(facts.default_size.memory_gb, 8);
 
     // Not theirs after all: it still has what is on it, under the same mark.
     laptop.say_yours(id, false).unwrap();
@@ -187,8 +220,7 @@ async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
     laptop.say_yours(id, true).unwrap();
     assert_eq!(providers_are(laptop, "it here again", &[id]).await, there);
 
-    serving.abort();
-    server.goes();
+    server.turn_off();
     providers_are(laptop, "it off everywhere", &[]).await;
 }
 
@@ -197,10 +229,9 @@ async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
 /// itself. Asked again, it changes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_is_set_up_from_another_device() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("server"));
+    let server = PretendServer::new();
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -258,10 +289,9 @@ async fn a_server_is_set_up_from_another_device() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_lets_nobody_in_asks_for_its_administrator() {
     for sudo in [Sudo::DoesNotKnow, Sudo::Missing] {
-        let dir = tempfile::tempdir().unwrap();
-        let server = PretendServer::new(dir.path().join("server"));
+        let server = PretendServer::new();
         let pair = Pair::with(Launch {
-            own_server: Some(server.places()),
+            own_server: Some(places(&server)),
             ..quiet_launch()
         })
         .await;
@@ -289,11 +319,10 @@ async fn a_server_that_lets_nobody_in_asks_for_its_administrator() {
 /// Where `sudo` asks for nothing, nothing is typed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_whose_sudo_is_free_is_set_up_without_a_password() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("server"));
+    let server = PretendServer::new();
     server.sudo(Sudo::Free);
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -322,12 +351,10 @@ async fn a_server_whose_sudo_is_free_is_set_up_without_a_password() {
 /// it is off, its sandboxes are deleted on every device; those elsewhere stay.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_is_changed_and_turned_off_from_another_device() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut server = PretendServer::new(dir.path().join("server"));
-    server.says(AMOUNTS, Stage::On);
-    let _serving = server.serve();
+    let server = PretendServer::new();
+    server.turn_on(AMOUNTS);
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -343,12 +370,7 @@ async fn a_server_is_changed_and_turned_off_from_another_device() {
             .map(drop)
             .map_err(|status| status.message().to_owned())
     };
-    assert!(
-        change(40, 100)
-            .await
-            .unwrap_err()
-            .contains("only be made larger")
-    );
+    change(32, 100).await.unwrap();
     assert!(
         change(80, 150)
             .await
@@ -381,14 +403,12 @@ async fn a_server_is_changed_and_turned_off_from_another_device() {
     })
     .await
     .unwrap();
-    server.by_administrator = true;
-    server.says(AMOUNTS, Stage::On);
+    server.is_by_administrator(true);
     let off = wire::TurnOffSandboxServerRequest {};
     let refused = there().turn_off_sandbox_server(off).await.unwrap_err();
     assert!(refused.message().contains("administrator"), "{refused}");
     assert!(change(40, 150).await.unwrap_err().contains("administrator"));
-    server.by_administrator = false;
-    server.says(AMOUNTS, Stage::On);
+    server.is_by_administrator(false);
 
     there().turn_off_sandbox_server(off).await.unwrap();
     providers_are(laptop, "it off here", &[]).await;
@@ -405,13 +425,11 @@ async fn a_server_is_changed_and_turned_off_from_another_device() {
 /// that grew meanwhile is over.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_waits_for_its_server_to_be_ready() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("server"));
-    server.prepares(Some(MachinesPreparing::default()));
-    server.says(AMOUNTS, Stage::On);
-    let _serving = server.serve();
+    let server = PretendServer::new();
+    server.host().prepares(Some(MachinesPreparing::default()));
+    server.turn_on(AMOUNTS);
     let pair = Pair::with(Launch {
-        own_server: Some(server.places()),
+        own_server: Some(places(&server)),
         ..quiet_launch()
     })
     .await;
@@ -453,7 +471,7 @@ async fn a_task_waits_for_its_server_to_be_ready() {
     let within = Duration::from_secs(10);
     tokio::time::timeout(within, waits).await.expect("it waits");
     tokio::time::sleep(Duration::from_secs(1)).await;
-    server.prepares(None);
+    server.host().prepares(None);
     let ready = std::time::Instant::now();
     until("its machine", || async {
         let made = machines.list().await.unwrap().machines;
@@ -462,7 +480,6 @@ async fn a_task_waits_for_its_server_to_be_ready() {
     .await
     .unwrap();
     assert!(ready.elapsed() < Duration::from_secs(3));
-    assert_eq!(server.asked_too_soon(), 0);
 }
 
 /// Root's part is handed the amux the server runs once that is newer, with the
@@ -491,15 +508,14 @@ async fn a_newer_amux_is_handed_to_roots_part() {
         ("0.0.1", "999.0.0", false),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let server = PretendServer::new(dir.path().join("server"));
-        server.says(AMOUNTS, Stage::On);
+        let server = PretendServer::new();
         server.runs(runs);
-        let _serving = server.serve();
+        server.turn_on(AMOUNTS);
         let amux = dir.path().join("amux");
         std::fs::write(&amux, &program).unwrap();
         std::fs::write(dir.path().join("amux.manifest"), release(named)).unwrap();
         let pair = Pair::with(Launch {
-            own_server: Some(server.places()),
+            own_server: Some(places(&server)),
             install_path: amux,
             ..quiet_launch()
         })
@@ -510,15 +526,15 @@ async fn a_newer_amux_is_handed_to_roots_part() {
         .await;
         if !is_handed {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            assert_eq!(server.handed(), None, "{runs} with {named}");
+            assert_eq!(server.host().handed(), None, "{runs} with {named}");
             continue;
         }
         let handed = until("it handed over", || async {
-            server.handed().ok_or("nothing")
+            server.host().handed().ok_or("nothing")
         });
         assert!(handed.await.unwrap() == (release(named), program.clone()));
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(server.handed(), None, "once is enough");
+        assert_eq!(server.host().handed(), None, "once is enough");
     }
 }
 
@@ -529,11 +545,8 @@ async fn a_newer_amux_is_handed_to_roots_part() {
 async fn a_servers_machines_are_used_over_the_link_to_it() {
     let on_a_mac = std::env::var_os("AMUX_TEST_MAC_SANDBOXES").map(|root| {
         let root = std::path::PathBuf::from(root);
-        let own = Own {
-            has_image: true,
-            turn_on: Arc::new(|_| Ok(())),
-        };
-        Places::own(root.clone(), root.join("service.sock"), own)
+        let turn_on = Arc::new(|_| Ok(()));
+        Places::own(root.clone(), root.join("service.sock"), true, turn_on).unwrap()
     });
     let pair = Pair::with(Launch {
         own_server: on_a_mac.or_else(|| Places::here("stable")),

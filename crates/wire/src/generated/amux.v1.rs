@@ -764,6 +764,11 @@ pub struct AccountOnHost {
     /// past activity is filed under.
     #[prost(bool, tag = "5")]
     pub current: bool,
+    /// The same of the sandboxes this host controls, as far as it has heard. A
+    /// person's devices each hear of the same sandboxes, so these are never
+    /// added up over hosts.
+    #[prost(uint64, tag = "6")]
+    pub sandbox_tokens_7d: u64,
 }
 impl ::prost::Name for AccountOnHost {
     const NAME: &'static str = "AccountOnHost";
@@ -835,6 +840,11 @@ pub struct ActivityAgent {
     pub repository: ::prost::alloc::string::String,
     #[prost(bool, tag = "5")]
     pub deleted: bool,
+    /// The sandbox it ran in; empty for one of the answering host's own. Every
+    /// device that controls a sandbox holds what it used, some less of it for
+    /// having been away: of rows about the same, the larger figures count, once.
+    #[prost(bytes = "vec", tag = "6")]
+    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for ActivityAgent {
     const NAME: &'static str = "ActivityAgent";
@@ -844,6 +854,28 @@ impl ::prost::Name for ActivityAgent {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ActivityAgent".into()
+    }
+}
+/// An account activity is filed under, for whoever keeps it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ActivityAccount {
+    /// ActivityRow.account_key.
+    #[prost(bytes = "vec", tag = "1")]
+    pub key: ::prost::alloc::vec::Vec<u8>,
+    /// The provider's id.
+    #[prost(string, tag = "2")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub account: ::core::option::Option<ProviderAccount>,
+}
+impl ::prost::Name for ActivityAccount {
+    const NAME: &'static str = "ActivityAccount";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ActivityAccount".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ActivityAccount".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1213,8 +1245,7 @@ pub struct WantedSecret {
     /// program reads, or any name for a key it is typed.
     #[prost(string, tag = "1")]
     pub placeholder: ::prost::alloc::string::String,
-    /// Of a saved secret, its exact name, as the list had it that the agent was
-    /// given. Of a new one, what the agent would call it: "Hetzner".
+    /// Of a saved secret, its name, in whatever capitals. Of a new one, what the agent would call it: "Hetzner".
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     /// What the key is and can do. Of a saved secret, as the list had it when it
@@ -1345,10 +1376,9 @@ pub struct RunCommand {
     /// a person's own terminal. Empty where it is.
     #[prost(string, tag = "4")]
     pub program: ::prost::alloc::string::String,
-    /// It is a script of the project, or runs the project's scripts, which an
-    /// agent may have changed.
-    #[prost(bool, tag = "5")]
-    pub runs_project_code: bool,
+    /// The file of the project that it names, where it names one.
+    #[prost(message, optional, tag = "5")]
+    pub script: ::core::option::Option<ProjectScript>,
 }
 impl ::prost::Name for RunCommand {
     const NAME: &'static str = "RunCommand";
@@ -1358,6 +1388,26 @@ impl ::prost::Name for RunCommand {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.RunCommand".into()
+    }
+}
+/// A file of the project that a command names, as the host that asks found it.
+/// Only that file was looked at, and not what it calls.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ProjectScript {
+    /// The whole path, as that host writes one.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "ScriptStanding", tag = "2")]
+    pub standing: i32,
+}
+impl ::prost::Name for ProjectScript {
+    const NAME: &'static str = "ProjectScript";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ProjectScript".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ProjectScript".into()
     }
 }
 /// What an agent asked its person to allow, and what came of it so far.
@@ -1500,6 +1550,46 @@ impl RequestEffect {
             "REQUEST_EFFECT_READS" => Some(Self::Reads),
             "REQUEST_EFFECT_QUERIES" => Some(Self::Queries),
             "REQUEST_EFFECT_CHANGES" => Some(Self::Changes),
+            _ => None,
+        }
+    }
+}
+/// How it compares with the main branch at GitHub: an agent can commit to its
+/// own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ScriptStanding {
+    Unspecified = 0,
+    Same = 1,
+    /// It is another there, or isn't there.
+    Changed = 2,
+    /// Git has it nowhere here.
+    NotInGit = 3,
+    /// It could not be compared: no GitHub was reached, or there is none.
+    Unknown = 4,
+}
+impl ScriptStanding {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SCRIPT_STANDING_UNSPECIFIED",
+            Self::Same => "SCRIPT_STANDING_SAME",
+            Self::Changed => "SCRIPT_STANDING_CHANGED",
+            Self::NotInGit => "SCRIPT_STANDING_NOT_IN_GIT",
+            Self::Unknown => "SCRIPT_STANDING_UNKNOWN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SCRIPT_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
+            "SCRIPT_STANDING_SAME" => Some(Self::Same),
+            "SCRIPT_STANDING_CHANGED" => Some(Self::Changed),
+            "SCRIPT_STANDING_NOT_IN_GIT" => Some(Self::NotInGit),
+            "SCRIPT_STANDING_UNKNOWN" => Some(Self::Unknown),
             _ => None,
         }
     }
@@ -5511,16 +5601,24 @@ pub struct SandboxesHeld {
     /// tried again.
     #[prost(string, tag = "6")]
     pub problem: ::prost::alloc::string::String,
+    /// What they really hold.
     #[prost(uint32, tag = "7")]
     pub used_disk_gb: u32,
     #[prost(uint32, tag = "8")]
     pub awake: u32,
-    /// The memory those that are awake really hold.
     #[prost(uint32, tag = "9")]
     pub used_memory_gb: u32,
-    /// No sandbox can start until some of the disk is free again.
-    #[prost(bool, tag = "10")]
-    pub disk_nearly_full: bool,
+    /// How much has to go from the disk before one more can start. Zero while
+    /// there is room for one.
+    #[prost(uint32, tag = "10")]
+    pub short_disk_gb: u32,
+    /// How much is to be free on the disk by then, where the computer itself is
+    /// short. Zero where sandboxes have what they were allowed.
+    #[prost(uint32, tag = "11")]
+    pub wanted_free_gb: u32,
+    /// What new ones begin as.
+    #[prost(string, tag = "12")]
+    pub base: ::prost::alloc::string::String,
 }
 impl ::prost::Name for SandboxesHeld {
     const NAME: &'static str = "SandboxesHeld";
@@ -5861,6 +5959,56 @@ impl ::prost::Name for HostRemoved {
         "type.googleapis.com/amux.v1.HostRemoved".into()
     }
 }
+/// A worktree an agent's host made for it, on a branch of its own. Git gives a
+/// worktree only what is in Git, so the host copies the ignored files the
+/// project needs from the repository's main checkout: what its
+/// .worktreeinclude lists, or else its .env files.
+#[derive(Eq, Hash)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MadeWorktree {
+    /// The branch its own one started from; empty when that was a pull request.
+    #[prost(string, tag = "1")]
+    pub from_branch: ::prost::alloc::string::String,
+    /// The files copied, by their path in the checkout, with a `/` at the end of
+    /// a folder copied whole: the first few, and how many more there were.
+    #[prost(string, repeated, tag = "2")]
+    pub copied: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "3")]
+    pub more_copied: u32,
+    /// Those the project needs that could not be, in the same way.
+    #[prost(message, repeated, tag = "4")]
+    pub not_copied: ::prost::alloc::vec::Vec<NotCopied>,
+    #[prost(uint32, tag = "5")]
+    pub more_not_copied: u32,
+}
+impl ::prost::Name for MadeWorktree {
+    const NAME: &'static str = "MadeWorktree";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MadeWorktree".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MadeWorktree".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NotCopied {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Why, for a person to read after the path and a colon.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
+}
+impl ::prost::Name for NotCopied {
+    const NAME: &'static str = "NotCopied";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NotCopied".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NotCopied".into()
+    }
+}
 /// The inventory row: lifecycle, filing and family from the daemon, and the
 /// status its newest snapshot reports, never a snapshot. The agent's host
 /// writes two parts of that status itself: the phase of an agent whose
@@ -5965,6 +6113,10 @@ pub struct Agent {
     /// that ends first.
     #[prost(message, optional, tag = "23")]
     pub approvals: ::core::option::Option<AgentApprovals>,
+    /// Set by the agent's host once it has made the worktree the agent was
+    /// created in. Absent on an agent created in a folder that was there.
+    #[prost(message, optional, tag = "24")]
+    pub worktree: ::core::option::Option<MadeWorktree>,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "sample/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of
@@ -9030,9 +9182,8 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new worktree of folder's repository: a wt tree when
-    /// wt is configured for it, else a git worktree. The host chooses where it
-    /// lives; the agent's folder is the worktree. Fails the call, making no
+    /// Start the agent in a new worktree of folder's repository. The host
+    /// chooses where it lives; the agent's folder is the worktree. Fails the call, making no
     /// agent, when folder is not in a repository. A name whose branch or folder
     /// is taken gets the next free suffix; the call answers as soon as the
     /// agent's row is written and makes the worktree in the background.
@@ -9290,6 +9441,11 @@ pub struct PreviewDeleteResponse {
     /// The working tree against HEAD, untracked files included.
     #[prost(message, optional, tag = "4")]
     pub uncommitted: ::core::option::Option<ChangeTotals>,
+    /// The ignored files the host copied into the worktree as it made it that
+    /// are no longer what the repository's main checkout has. Git shows no
+    /// change to one, and it goes with the worktree.
+    #[prost(string, repeated, tag = "5")]
+    pub changed_copies: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for PreviewDeleteResponse {
     const NAME: &'static str = "PreviewDeleteResponse";
@@ -10537,6 +10693,8 @@ impl ::prost::Name for SharedDevice {
 pub struct GuardedVaults {
     #[prost(bytes = "vec", repeated, tag = "1")]
     pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+    #[prost(enumeration = "PersonShows", tag = "2")]
+    pub person_shows: i32,
 }
 impl ::prost::Name for GuardedVaults {
     const NAME: &'static str = "GuardedVaults";
@@ -10726,9 +10884,10 @@ impl ::prost::Name for SharedDeleted {
     }
 }
 /// A key or a password of the person's that agents may ask to use. No sandbox
-/// is ever given one, only what a ListedSecret says of it. It is never changed: another in its place is written
-/// under a name of its own and then this one is deleted, so two devices that
-/// change one while apart lose neither.
+/// is ever given one, only what a ListedSecret says of it. Nothing but its
+/// description is ever changed: another in its place is written under a name of
+/// its own and then this one is deleted, so two devices that change one while
+/// apart lose neither.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SharedSecret {
@@ -10742,6 +10901,11 @@ pub struct SharedSecret {
     /// The key, locked.
     #[prost(bytes = "vec", tag = "3")]
     pub locked: ::prost::alloc::vec::Vec<u8>,
+    /// What the key is and can do. The lock isn't bound to it, as it is to the
+    /// name and the websites, which decide what a person allows: it can be put
+    /// right on a device that can't open the key.
+    #[prost(string, tag = "4")]
+    pub description: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `SharedSecret`.
 pub mod shared_secret {
@@ -10750,14 +10914,12 @@ pub mod shared_secret {
     pub struct About {
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
-        #[prost(string, tag = "2")]
-        pub description: ::prost::alloc::string::String,
         /// The websites it is for.
-        #[prost(string, repeated, tag = "3")]
+        #[prost(string, repeated, tag = "2")]
         pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
         /// When the key itself was typed in. A change that keeps the key keeps
         /// this, so it says which keys a lost device had.
-        #[prost(int64, tag = "4")]
+        #[prost(int64, tag = "3")]
         pub key_saved_at_ms: i64,
     }
     impl ::prost::Name for About {
@@ -10975,24 +11137,34 @@ impl ::prost::Name for AddedToFile {
         "type.googleapis.com/amux.v1.AddedToFile".into()
     }
 }
-/// A saved disk with a repository ready to run, at one provider.
+/// A saved disk with a repository ready to run.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PreparedCopy {
-    #[prost(bytes = "vec", tag = "1")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
     /// The provider's own id for it.
-    #[prost(string, tag = "2")]
+    #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
-    /// A hash of what decided its contents: a task whose checkout hashes
-    /// otherwise runs setup again.
-    #[prost(string, tag = "3")]
-    pub inputs_hash: ::prost::alloc::string::String,
-    #[prost(int64, tag = "4")]
-    pub made_at_ms: i64,
     /// The size of the machine it was saved from. Where a machine keeps its size
     /// for good, one made from it has this one.
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "2")]
     pub size: ::core::option::Option<SandboxSize>,
+    /// A hash of the script that set it up.
+    #[prost(string, tag = "3")]
+    pub script_hash: ::prost::alloc::string::String,
+    #[prost(int64, tag = "4")]
+    pub made_at_ms: i64,
+    /// When the last one was made that began as a new machine does, and how often
+    /// that was brought up to date since to come to this one.
+    #[prost(int64, tag = "5")]
+    pub clean_at_ms: i64,
+    #[prost(uint32, tag = "6")]
+    pub updates: u32,
+    /// What that one began as. Empty where the provider doesn't say when that is
+    /// another.
+    #[prost(string, tag = "7")]
+    pub base: ::prost::alloc::string::String,
+    /// What it takes on the provider's disk, where that is known.
+    #[prost(uint64, optional, tag = "8")]
+    pub disk_bytes: ::core::option::Option<u64>,
 }
 impl ::prost::Name for PreparedCopy {
     const NAME: &'static str = "PreparedCopy";
@@ -11025,13 +11197,13 @@ impl ::prost::Name for SharedRepository {
         "type.googleapis.com/amux.v1.SharedRepository".into()
     }
 }
-/// What a repository's new sandboxes start from, and the making of the next
-/// one.
-#[derive(Clone, PartialEq, ::prost::Message)]
+/// What a repository's new sandboxes at one provider start from, and the making
+/// of the next one there.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSetUp {
-    #[prost(message, repeated, tag = "1")]
-    pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
-    /// The copy being made, or the last one that was.
+    #[prost(message, optional, tag = "1")]
+    pub copy: ::core::option::Option<PreparedCopy>,
+    /// The making of the next one, or of the last.
     #[prost(message, optional, tag = "2")]
     pub run: ::core::option::Option<SetUpRun>,
 }
@@ -11045,32 +11217,35 @@ impl ::prost::Name for SharedSetUp {
         "type.googleapis.com/amux.v1.SharedSetUp".into()
     }
 }
-/// A repository set up once on a clean machine, whose disk is kept
+/// A repository set up on a machine no agent was on, whose disk is kept
 /// (`sandbox_core::setup::Run`).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetUpRun {
-    /// The device that carries it from step to step.
+    /// The device that carries it from step to step. Another takes over from one
+    /// that is away.
     #[prost(bytes = "vec", tag = "1")]
     pub carried_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(int64, tag = "3")]
+    #[prost(int64, tag = "2")]
     pub began_at_ms: i64,
     /// What it runs; absent for what the repository has itself.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub script: ::core::option::Option<SharedSetUpScript>,
     /// What is used again if this does not work.
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "4")]
     pub before: ::core::option::Option<SharedSetUpScript>,
-    /// The sandbox that is the clean machine, while there is one.
-    #[prost(bytes = "vec", tag = "6")]
+    /// The sandbox that is the machine, while there is one.
+    #[prost(bytes = "vec", tag = "5")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    /// The copy its machine starts from, which this brings up to date; empty for
+    /// one that starts as a new machine does.
+    #[prost(string, tag = "6")]
+    pub from_copy: ::prost::alloc::string::String,
     /// It ran, and its disk is being cleaned and kept.
     #[prost(bool, tag = "7")]
     pub ran: bool,
-    /// Then: what its packages hash to.
+    /// Then: a hash of the script that did.
     #[prost(string, tag = "8")]
-    pub inputs_hash: ::prost::alloc::string::String,
+    pub script_hash: ::prost::alloc::string::String,
     /// Machines lost under it.
     #[prost(uint32, tag = "9")]
     pub losses: u32,
@@ -11079,11 +11254,9 @@ pub struct SetUpRun {
     /// Why it did not work.
     #[prost(string, tag = "11")]
     pub said: ::prost::alloc::string::String,
-    /// The chat that proposed it is still to be told so.
-    #[prost(bool, tag = "12")]
-    pub tells: bool,
-    #[prost(int64, tag = "13")]
-    pub ended_at_ms: i64,
+    /// The chat that is still to be told so.
+    #[prost(message, optional, tag = "12")]
+    pub tells: ::core::option::Option<AgentRef>,
 }
 impl ::prost::Name for SetUpRun {
     const NAME: &'static str = "SetUpRun";
@@ -11127,29 +11300,23 @@ pub struct SharedSandbox {
     pub chat: ::core::option::Option<SharedChat>,
     #[prost(bytes = "vec", tag = "9")]
     pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    /// It is the clean machine a copy is made of: it has no chat, no list shows
-    /// it, and it goes once its disk is kept.
-    #[prost(bool, tag = "10")]
-    pub for_copy: bool,
+    #[prost(enumeration = "SandboxPurpose", tag = "10")]
+    pub purpose: i32,
     /// Who wrote the pull request it starts from, where they cannot push to the
     /// repository; empty where nobody could say.
     #[prost(string, optional, tag = "11")]
     pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
-    /// It is there to sign a program in and for nothing else: it has no chat, no
-    /// list shows it, and it is deleted once that is over.
-    #[prost(bool, tag = "12")]
-    pub for_sign_in: bool,
     /// The agent that started its chat, when one did, as `Agent.parent` and
     /// `Agent.started_by` say it. From the device that agent is on: of what the
     /// sandbox says itself nothing else is believed.
-    #[prost(message, optional, tag = "13")]
+    #[prost(message, optional, tag = "12")]
     pub parent: ::core::option::Option<AgentRef>,
-    #[prost(message, optional, tag = "14")]
+    #[prost(message, optional, tag = "13")]
     pub started_by: ::core::option::Option<AgentRef>,
     /// Its person filed the chat while the sandbox could not be started to do it:
     /// `chat.filing` is what they said, and the device that next links to the
     /// sandbox tells it.
-    #[prost(bool, tag = "15")]
+    #[prost(bool, tag = "14")]
     pub filing_unheard: bool,
 }
 impl ::prost::Name for SharedSandbox {
@@ -11234,6 +11401,52 @@ impl ::prost::Name for SandboxMachine {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxMachine".into()
+    }
+}
+/// What a device's person shows it before it opens a vault, as the device is
+/// set up now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PersonShows {
+    Unspecified = 0,
+    TouchId = 1,
+    FaceId = 2,
+    Fingerprint = 3,
+    Face = 4,
+    /// Either: the device doesn't say which is set up.
+    FingerprintOrFace = 5,
+    /// Nothing else is set up than the password, passcode or screen lock that
+    /// unlocks it, which does in place of each of the others too.
+    Unlocking = 6,
+}
+impl PersonShows {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PERSON_SHOWS_UNSPECIFIED",
+            Self::TouchId => "PERSON_SHOWS_TOUCH_ID",
+            Self::FaceId => "PERSON_SHOWS_FACE_ID",
+            Self::Fingerprint => "PERSON_SHOWS_FINGERPRINT",
+            Self::Face => "PERSON_SHOWS_FACE",
+            Self::FingerprintOrFace => "PERSON_SHOWS_FINGERPRINT_OR_FACE",
+            Self::Unlocking => "PERSON_SHOWS_UNLOCKING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PERSON_SHOWS_UNSPECIFIED" => Some(Self::Unspecified),
+            "PERSON_SHOWS_TOUCH_ID" => Some(Self::TouchId),
+            "PERSON_SHOWS_FACE_ID" => Some(Self::FaceId),
+            "PERSON_SHOWS_FINGERPRINT" => Some(Self::Fingerprint),
+            "PERSON_SHOWS_FACE" => Some(Self::Face),
+            "PERSON_SHOWS_FINGERPRINT_OR_FACE" => Some(Self::FingerprintOrFace),
+            "PERSON_SHOWS_UNLOCKING" => Some(Self::Unlocking),
+            _ => None,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -11345,6 +11558,41 @@ impl SetUpStanding {
         }
     }
 }
+/// What a sandbox is there for. Only one for a chat is in any list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SandboxPurpose {
+    Unspecified = 0,
+    Chat = 1,
+    /// Its disk is made into a repository's copy, and it goes once that is kept.
+    Copy = 2,
+    /// A program is signed in on it, and it is deleted once that is over.
+    SignIn = 3,
+}
+impl SandboxPurpose {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SANDBOX_PURPOSE_UNSPECIFIED",
+            Self::Chat => "SANDBOX_PURPOSE_CHAT",
+            Self::Copy => "SANDBOX_PURPOSE_COPY",
+            Self::SignIn => "SANDBOX_PURPOSE_SIGN_IN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SANDBOX_PURPOSE_UNSPECIFIED" => Some(Self::Unspecified),
+            "SANDBOX_PURPOSE_CHAT" => Some(Self::Chat),
+            "SANDBOX_PURPOSE_COPY" => Some(Self::Copy),
+            "SANDBOX_PURPOSE_SIGN_IN" => Some(Self::SignIn),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubscribeSecretsRequest {}
 impl ::prost::Name for SubscribeSecretsRequest {
@@ -11370,6 +11618,13 @@ pub struct SubscribeSecretsResponse {
     pub save_to: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     #[prost(message, repeated, tag = "4")]
     pub lost: ::prost::alloc::vec::Vec<LostSecrets>,
+    /// In a sandbox, which holds no secrets: what it was told of them.
+    #[prost(message, repeated, tag = "5")]
+    pub listed: ::prost::alloc::vec::Vec<ListedSecret>,
+    /// The person's other devices have not given their list to this one, so
+    /// that nothing here says nothing of what they saved.
+    #[prost(bool, tag = "6")]
+    pub not_shared: bool,
 }
 impl ::prost::Name for SubscribeSecretsResponse {
     const NAME: &'static str = "SubscribeSecretsResponse";
@@ -11412,6 +11667,8 @@ pub struct SecretDevice {
     /// amux is open there now, and can guard a vault.
     #[prost(bool, tag = "5")]
     pub can_be_let_in: bool,
+    #[prost(enumeration = "PersonShows", tag = "6")]
+    pub person_shows: i32,
 }
 impl ::prost::Name for SecretDevice {
     const NAME: &'static str = "SecretDevice";
@@ -11446,7 +11703,8 @@ impl ::prost::Name for LostSecrets {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SaveSecretRequest {
-    /// Sixteen random bytes, never used before.
+    /// Sixteen random bytes, never used before; or the id of a secret there is,
+    /// with nothing but another description.
     #[prost(bytes = "vec", tag = "1")]
     pub secret_id: ::prost::alloc::vec::Vec<u8>,
     /// Locked to a vault this device opens, or the one it saves to.
@@ -11519,6 +11777,8 @@ pub mod guard_vaults_request {
     pub struct Guards {
         #[prost(bytes = "vec", repeated, tag = "1")]
         pub vaults: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+        #[prost(enumeration = "super::PersonShows", tag = "2")]
+        pub person_shows: i32,
     }
     impl ::prost::Name for Guards {
         const NAME: &'static str = "Guards";
@@ -19234,6 +19494,11 @@ pub struct VirtualMachine {
     /// it is gone.
     #[prost(bool, tag = "7")]
     pub ran_out_of_memory: bool,
+    /// What it has now of the server's memory, and of the disk for itself alone.
+    #[prost(uint64, tag = "8")]
+    pub held_memory_mib: u64,
+    #[prost(uint64, tag = "9")]
+    pub held_disk_bytes: u64,
 }
 impl ::prost::Name for VirtualMachine {
     const NAME: &'static str = "VirtualMachine";
@@ -19263,14 +19528,13 @@ pub struct DescribeMachinesResponse {
     pub server_name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub limits: ::core::option::Option<MachineLimits>,
-    /// What awake machines have between them, and what machines, copies and
-    /// the image take on disk.
+    /// What awake machines really hold between them, and what machines, copies
+    /// and the image take on disk.
     #[prost(uint64, tag = "3")]
     pub awake_memory_mib: u64,
     #[prost(uint64, tag = "4")]
     pub used_disk_bytes: u64,
-    /// The largest machine that fits here, which is what one gets when nobody
-    /// chose.
+    /// The largest a machine may be here.
     #[prost(message, optional, tag = "5")]
     pub largest: ::core::option::Option<MachineSize>,
     /// Set until a machine can start.
@@ -19279,6 +19543,14 @@ pub struct DescribeMachinesResponse {
     /// The amux the service is.
     #[prost(string, tag = "7")]
     pub version: ::prost::alloc::string::String,
+    /// How much has to go from the disk before one more fits. Zero while one
+    /// does.
+    #[prost(uint64, tag = "8")]
+    pub short_disk_bytes: u64,
+    /// How much is to be free on the disk by then, where the computer itself is
+    /// short. Zero where they have what the person allows.
+    #[prost(uint64, tag = "9")]
+    pub wanted_free_bytes: u64,
 }
 impl ::prost::Name for DescribeMachinesResponse {
     const NAME: &'static str = "DescribeMachinesResponse";
@@ -19434,8 +19706,8 @@ impl ::prost::Name for ListMachinesRequest {
 pub struct ListMachinesResponse {
     #[prost(message, repeated, tag = "1")]
     pub machines: ::prost::alloc::vec::Vec<VirtualMachine>,
-    #[prost(string, repeated, tag = "2")]
-    pub copies: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "2")]
+    pub copies: ::prost::alloc::vec::Vec<MachineCopy>,
 }
 impl ::prost::Name for ListMachinesResponse {
     const NAME: &'static str = "ListMachinesResponse";
@@ -19445,6 +19717,23 @@ impl ::prost::Name for ListMachinesResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ListMachinesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MachineCopy {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub disk_bytes: u64,
+}
+impl ::prost::Name for MachineCopy {
+    const NAME: &'static str = "MachineCopy";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MachineCopy".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MachineCopy".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -19540,6 +19829,33 @@ impl ::prost::Name for StopVirtualMachineResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HoldVirtualMachineRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+impl ::prost::Name for HoldVirtualMachineRequest {
+    const NAME: &'static str = "HoldVirtualMachineRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.HoldVirtualMachineRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.HoldVirtualMachineRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HoldVirtualMachineResponse {}
+impl ::prost::Name for HoldVirtualMachineResponse {
+    const NAME: &'static str = "HoldVirtualMachineResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.HoldVirtualMachineResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.HoldVirtualMachineResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeleteVirtualMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
@@ -19624,7 +19940,10 @@ impl ::prost::Name for SaveMachineCopyRequest {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SaveMachineCopyResponse {}
+pub struct SaveMachineCopyResponse {
+    #[prost(uint64, tag = "1")]
+    pub disk_bytes: u64,
+}
 impl ::prost::Name for SaveMachineCopyResponse {
     const NAME: &'static str = "SaveMachineCopyResponse";
     const PACKAGE: &'static str = "amux.v1";
@@ -19672,6 +19991,9 @@ pub enum MachinePower {
     Asleep = 4,
     /// Its disk is gone.
     Broken = 5,
+    /// It was stopped in the middle of its work to make room, and goes on where
+    /// it was by itself.
+    Paused = 6,
 }
 impl MachinePower {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -19686,6 +20008,7 @@ impl MachinePower {
             Self::Stopping => "MACHINE_POWER_STOPPING",
             Self::Asleep => "MACHINE_POWER_ASLEEP",
             Self::Broken => "MACHINE_POWER_BROKEN",
+            Self::Paused => "MACHINE_POWER_PAUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -19697,6 +20020,7 @@ impl MachinePower {
             "MACHINE_POWER_STOPPING" => Some(Self::Stopping),
             "MACHINE_POWER_ASLEEP" => Some(Self::Asleep),
             "MACHINE_POWER_BROKEN" => Some(Self::Broken),
+            "MACHINE_POWER_PAUSED" => Some(Self::Paused),
             _ => None,
         }
     }
@@ -20003,6 +20327,33 @@ pub mod machine_service_client {
                 .insert(GrpcMethod::new("amux.v1.MachineService", "StopVirtualMachine"));
             self.inner.unary(req, path, codec).await
         }
+        /// Says that somebody looks at a machine for as long as the call is open: it
+        /// is not stopped to make room for others then, and of those that were it
+        /// goes on first. Nothing is answered.
+        pub async fn hold_virtual_machine(
+            &mut self,
+            request: impl tonic::IntoRequest<super::HoldVirtualMachineRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::HoldVirtualMachineResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineService/HoldVirtualMachine",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.MachineService", "HoldVirtualMachine"));
+            self.inner.server_streaming(req, path, codec).await
+        }
         pub async fn delete_virtual_machine(
             &mut self,
             request: impl tonic::IntoRequest<super::DeleteVirtualMachineRequest>,
@@ -20183,6 +20534,25 @@ pub mod machine_service_server {
             request: tonic::Request<super::StopVirtualMachineRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StopVirtualMachineResponse>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the HoldVirtualMachine method.
+        type HoldVirtualMachineStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<
+                    super::HoldVirtualMachineResponse,
+                    tonic::Status,
+                >,
+            >
+            + std::marker::Send
+            + 'static;
+        /// Says that somebody looks at a machine for as long as the call is open: it
+        /// is not stopped to make room for others then, and of those that were it
+        /// goes on first. Nothing is answered.
+        async fn hold_virtual_machine(
+            &self,
+            request: tonic::Request<super::HoldVirtualMachineRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::HoldVirtualMachineStream>,
             tonic::Status,
         >;
         async fn delete_virtual_machine(
@@ -20682,6 +21052,54 @@ pub mod machine_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.MachineService/HoldVirtualMachine" => {
+                    #[allow(non_camel_case_types)]
+                    struct HoldVirtualMachineSvc<T: MachineService>(pub Arc<T>);
+                    impl<
+                        T: MachineService,
+                    > tonic::server::ServerStreamingService<
+                        super::HoldVirtualMachineRequest,
+                    > for HoldVirtualMachineSvc<T> {
+                        type Response = super::HoldVirtualMachineResponse;
+                        type ResponseStream = T::HoldVirtualMachineStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::HoldVirtualMachineRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineService>::hold_virtual_machine(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = HoldVirtualMachineSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.MachineService/DeleteVirtualMachine" => {
                     #[allow(non_camel_case_types)]
                     struct DeleteVirtualMachineSvc<T: MachineService>(pub Arc<T>);
@@ -21087,7 +21505,7 @@ pub struct SetUpOutcome {
 pub mod set_up_outcome {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Of {
-        /// It is set up, and its packages hash to this.
+        /// It is set up, by the script that hashes to this.
         #[prost(string, tag = "1")]
         Ran(::prost::alloc::string::String),
         /// What failed, with the end of its output.
@@ -21112,8 +21530,8 @@ pub struct SetUpKept {
     pub proposal: ::core::option::Option<SetUpProposal>,
     #[prost(message, optional, tag = "2")]
     pub outcome: ::core::option::Option<SetUpOutcome>,
-    #[prost(bool, tag = "3")]
-    pub copy_is_old: bool,
+    #[prost(string, optional, tag = "3")]
+    pub copy_is_old_for: ::core::option::Option<::prost::alloc::string::String>,
     /// The boot of the machine its `.agents/resume` was last run on.
     #[prost(string, tag = "4")]
     pub resumed_on: ::prost::alloc::string::String,
@@ -21205,10 +21623,11 @@ pub struct SandboxState {
     /// Of a clean machine, once it is over.
     #[prost(message, optional, tag = "10")]
     pub outcome: ::core::option::Option<SetUpOutcome>,
-    /// It started from the default branch and had to run setup itself: there was
-    /// no copy, or its packages have changed since.
-    #[prost(bool, tag = "11")]
-    pub copy_is_old: bool,
+    /// It started from the default branch, and that has moved on since the copy it
+    /// was made from, or it was made from none. A hash of the script that sets the
+    /// repository up now.
+    #[prost(string, optional, tag = "11")]
+    pub copy_is_old_for: ::core::option::Option<::prost::alloc::string::String>,
     /// The files it was given that its branch has in Git, and which are left as
     /// the branch has them.
     #[prost(string, repeated, tag = "12")]
@@ -21295,6 +21714,48 @@ impl ::prost::Name for WatchSandboxResponse {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FollowActivityRequest {
+    /// The newest quarter of an hour the caller holds something of, by when it
+    /// starts: what was used in it may have grown since. Zero for everything.
+    #[prost(int64, tag = "1")]
+    pub since_ms: i64,
+}
+impl ::prost::Name for FollowActivityRequest {
+    const NAME: &'static str = "FollowActivityRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowActivityRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowActivityRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FollowActivityResponse {
+    /// Where a quarter of an hour starts. The rows are everything used from there
+    /// on, in place of whatever the caller holds of that time.
+    #[prost(int64, tag = "1")]
+    pub from_ms: i64,
+    /// `bucket` counts quarters of an hour from `from_ms`. `cost_micros` is only
+    /// ever the provider's own word: who keeps the rows has a price list.
+    #[prost(message, repeated, tag = "2")]
+    pub rows: ::prost::alloc::vec::Vec<ActivityRow>,
+    #[prost(message, repeated, tag = "3")]
+    pub agents: ::prost::alloc::vec::Vec<ActivityAgent>,
+    #[prost(message, repeated, tag = "4")]
+    pub accounts: ::prost::alloc::vec::Vec<ActivityAccount>,
+}
+impl ::prost::Name for FollowActivityResponse {
+    const NAME: &'static str = "FollowActivityResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FollowActivityResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FollowActivityResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HoldAwakeRequest {}
 impl ::prost::Name for HoldAwakeRequest {
     const NAME: &'static str = "HoldAwakeRequest";
@@ -21352,6 +21813,10 @@ pub struct TellSetUpRequest {
     /// When it was tried: of two that failed alike each is told.
     #[prost(int64, tag = "3")]
     pub began_at_ms: i64,
+    /// The agent did not propose what failed: it is what new sandboxes are set up
+    /// with, and the agent's own started there.
+    #[prost(bool, tag = "4")]
+    pub is_in_use: bool,
 }
 impl ::prost::Name for TellSetUpRequest {
     const NAME: &'static str = "TellSetUpRequest";
@@ -21490,6 +21955,34 @@ pub mod sandbox_control_service_client {
                 );
             self.inner.server_streaming(req, path, codec).await
         }
+        /// What its agents used, for its devices to keep: they answer for it while
+        /// it sleeps, and once it is gone. Now, and again whenever there is more.
+        pub async fn follow_activity(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FollowActivityRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::FollowActivityResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxControlService/FollowActivity",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.SandboxControlService", "FollowActivity"),
+                );
+            self.inner.server_streaming(req, path, codec).await
+        }
         /// Keeps it awake while the call is open: the person is typing in one of
         /// its chats, or has one of its terminals open. Refused with UNAVAILABLE
         /// once it is going to sleep. The one answer says it is held.
@@ -21594,6 +22087,21 @@ pub mod sandbox_control_service_server {
             request: tonic::Request<super::WatchSandboxRequest>,
         ) -> std::result::Result<
             tonic::Response<Self::WatchSandboxStream>,
+            tonic::Status,
+        >;
+        /// Server streaming response type for the FollowActivity method.
+        type FollowActivityStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::FollowActivityResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// What its agents used, for its devices to keep: they answer for it while
+        /// it sleeps, and once it is gone. Now, and again whenever there is more.
+        async fn follow_activity(
+            &self,
+            request: tonic::Request<super::FollowActivityRequest>,
+        ) -> std::result::Result<
+            tonic::Response<Self::FollowActivityStream>,
             tonic::Status,
         >;
         /// Server streaming response type for the HoldAwake method.
@@ -21741,6 +22249,56 @@ pub mod sandbox_control_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = WatchSandboxSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxControlService/FollowActivity" => {
+                    #[allow(non_camel_case_types)]
+                    struct FollowActivitySvc<T: SandboxControlService>(pub Arc<T>);
+                    impl<
+                        T: SandboxControlService,
+                    > tonic::server::ServerStreamingService<super::FollowActivityRequest>
+                    for FollowActivitySvc<T> {
+                        type Response = super::FollowActivityResponse;
+                        type ResponseStream = T::FollowActivityStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FollowActivityRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxControlService>::follow_activity(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FollowActivitySvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -22001,7 +22559,7 @@ pub struct SandboxProviderStatus {
     #[prost(int64, optional, tag = "10")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// What it costs and has left, as this device last read it there; absent for
-    /// a person's own server and until it has been read.
+    /// a person's own server, and with only the page until it has been read.
     #[prost(message, optional, tag = "11")]
     pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
@@ -22072,38 +22630,68 @@ impl ::prost::Name for SandboxAllowance {
         "type.googleapis.com/amux.v1.SandboxAllowance".into()
     }
 }
+/// When each stretch money is added up over began, in the person's time zone.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadProviderUsageRequest {
+    #[prost(int64, tag = "1")]
+    pub today_from_ms: i64,
+    #[prost(int64, tag = "2")]
+    pub week_from_ms: i64,
+    #[prost(int64, tag = "3")]
+    pub month_from_ms: i64,
+}
+impl ::prost::Name for ReadProviderUsageRequest {
+    const NAME: &'static str = "ReadProviderUsageRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadProviderUsageRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadProviderUsageRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReadProviderUsageResponse {}
+impl ::prost::Name for ReadProviderUsageResponse {
+    const NAME: &'static str = "ReadProviderUsageResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ReadProviderUsageResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ReadProviderUsageResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxRepositoryStatus {
     #[prost(string, tag = "1")]
     pub address: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub size: ::core::option::Option<SandboxSize>,
-    #[prost(message, repeated, tag = "3")]
-    pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
     /// What new sandboxes are set up with, where a person said yes to it.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub set_up: ::core::option::Option<SharedSetUpScript>,
+    /// How that is where they were run.
+    #[prost(message, repeated, tag = "4")]
+    pub at: ::prost::alloc::vec::Vec<RepositoryAtProvider>,
     #[prost(message, repeated, tag = "5")]
     pub files: ::prost::alloc::vec::Vec<SharedFileStatus>,
-    /// How the making of its newest copy stands.
-    #[prost(enumeration = "SetUpStanding", tag = "6")]
-    pub copy_standing: i32,
     /// Why it could not be set up, and the chat that says more; empty where it
     /// could, or nobody has tried.
-    #[prost(string, tag = "7")]
+    #[prost(string, tag = "6")]
     pub not_set_up: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "8")]
+    #[prost(message, optional, tag = "7")]
     pub not_set_up_chat: ::core::option::Option<AgentRef>,
     /// The first sandbox of it sets it up.
-    #[prost(bool, tag = "9")]
+    #[prost(bool, tag = "8")]
     pub sets_up_first: bool,
     /// A person said no to a script, so none is offered until the setup is
     /// forgotten.
-    #[prost(bool, tag = "10")]
+    #[prost(bool, tag = "9")]
     pub refused_script: bool,
     /// The provider its next sandbox runs on where the person names none; empty
     /// where that is theirs to say.
-    #[prost(bytes = "vec", tag = "11")]
+    #[prost(bytes = "vec", tag = "10")]
     pub usual_provider_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
@@ -22184,6 +22772,34 @@ impl ::prost::Name for SharedSkill {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSkill".into()
+    }
+}
+/// The copy a repository's new sandboxes at one provider start from.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RepositoryAtProvider {
+    #[prost(bytes = "vec", tag = "1")]
+    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    /// How the making of the newest one stands.
+    #[prost(enumeration = "SetUpStanding", tag = "2")]
+    pub standing: i32,
+    /// Absent where there is none to start from.
+    #[prost(int64, optional, tag = "3")]
+    pub copy_made_at_ms: ::core::option::Option<i64>,
+    /// Where the provider says it.
+    #[prost(uint64, optional, tag = "4")]
+    pub copy_disk_bytes: ::core::option::Option<u64>,
+    /// Why the newest was not made.
+    #[prost(string, tag = "5")]
+    pub said: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RepositoryAtProvider {
+    const NAME: &'static str = "RepositoryAtProvider";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.RepositoryAtProvider".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.RepositoryAtProvider".into()
     }
 }
 /// New sandboxes start ready, because of what this agent proposed.
@@ -22573,6 +23189,35 @@ impl ::prost::Name for AnswerSetUpResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AnswerSetUpResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BuildCleanCopyRequest {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for BuildCleanCopyRequest {
+    const NAME: &'static str = "BuildCleanCopyRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.BuildCleanCopyRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.BuildCleanCopyRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BuildCleanCopyResponse {}
+impl ::prost::Name for BuildCleanCopyResponse {
+    const NAME: &'static str = "BuildCleanCopyResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.BuildCleanCopyResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.BuildCleanCopyResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -23175,6 +23820,9 @@ pub enum SandboxTrouble {
     /// Its server ended it for want of memory, and it started again: its files
     /// are there, and what ran is not.
     EndedForMemory = 15,
+    /// The person's own computer is short of memory and stopped it where it was.
+    /// It goes on by itself.
+    Paused = 16,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -23199,6 +23847,7 @@ impl SandboxTrouble {
             Self::StartsUsed => "SANDBOX_TROUBLE_STARTS_USED",
             Self::Refused => "SANDBOX_TROUBLE_REFUSED",
             Self::EndedForMemory => "SANDBOX_TROUBLE_ENDED_FOR_MEMORY",
+            Self::Paused => "SANDBOX_TROUBLE_PAUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -23220,6 +23869,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_STARTS_USED" => Some(Self::StartsUsed),
             "SANDBOX_TROUBLE_REFUSED" => Some(Self::Refused),
             "SANDBOX_TROUBLE_ENDED_FOR_MEMORY" => Some(Self::EndedForMemory),
+            "SANDBOX_TROUBLE_PAUSED" => Some(Self::Paused),
             _ => None,
         }
     }
@@ -23504,6 +24154,32 @@ pub mod sandbox_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        /// Asks each connected account what it charged, unless that was asked a moment
+        /// ago. Answered at once: what they say shows on SandboxProviderStatus.usage.
+        pub async fn read_provider_usage(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ReadProviderUsageRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReadProviderUsageResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/ReadProviderUsage",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ReadProviderUsage"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Starts an agent in a sandbox of its own. Answers once the sandbox and
         /// its chat are written down here, before anything is asked of a provider.
         pub async fn start_task(
@@ -23604,6 +24280,32 @@ pub mod sandbox_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "AnswerSetUp"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Sets the repository up anew on a machine as the provider makes them, for
+        /// new sandboxes there to start from.
+        pub async fn build_clean_copy(
+            &mut self,
+            request: impl tonic::IntoRequest<super::BuildCleanCopyRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::BuildCleanCopyResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxService/BuildCleanCopy",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "BuildCleanCopy"));
             self.inner.unary(req, path, codec).await
         }
         /// Forgets how a repository is set up, and which scripts were said no to: the
@@ -24049,6 +24751,15 @@ pub mod sandbox_service_server {
             tonic::Response<super::DisconnectSandboxProviderResponse>,
             tonic::Status,
         >;
+        /// Asks each connected account what it charged, unless that was asked a moment
+        /// ago. Answered at once: what they say shows on SandboxProviderStatus.usage.
+        async fn read_provider_usage(
+            &self,
+            request: tonic::Request<super::ReadProviderUsageRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ReadProviderUsageResponse>,
+            tonic::Status,
+        >;
         /// Starts an agent in a sandbox of its own. Answers once the sandbox and
         /// its chat are written down here, before anything is asked of a provider.
         async fn start_task(
@@ -24084,6 +24795,15 @@ pub mod sandbox_service_server {
             request: tonic::Request<super::AnswerSetUpRequest>,
         ) -> std::result::Result<
             tonic::Response<super::AnswerSetUpResponse>,
+            tonic::Status,
+        >;
+        /// Sets the repository up anew on a machine as the provider makes them, for
+        /// new sandboxes there to start from.
+        async fn build_clean_copy(
+            &self,
+            request: tonic::Request<super::BuildCleanCopyRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::BuildCleanCopyResponse>,
             tonic::Status,
         >;
         /// Forgets how a repository is set up, and which scripts were said no to: the
@@ -24448,6 +25168,52 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.SandboxService/ReadProviderUsage" => {
+                    #[allow(non_camel_case_types)]
+                    struct ReadProviderUsageSvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::ReadProviderUsageRequest>
+                    for ReadProviderUsageSvc<T> {
+                        type Response = super::ReadProviderUsageResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ReadProviderUsageRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::read_provider_usage(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ReadProviderUsageSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.SandboxService/StartTask" => {
                     #[allow(non_camel_case_types)]
                     struct StartTaskSvc<T: SandboxService>(pub Arc<T>);
@@ -24614,6 +25380,52 @@ pub mod sandbox_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = AnswerSetUpSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SandboxService/BuildCleanCopy" => {
+                    #[allow(non_camel_case_types)]
+                    struct BuildCleanCopySvc<T: SandboxService>(pub Arc<T>);
+                    impl<
+                        T: SandboxService,
+                    > tonic::server::UnaryService<super::BuildCleanCopyRequest>
+                    for BuildCleanCopySvc<T> {
+                        type Response = super::BuildCleanCopyResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::BuildCleanCopyRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxService>::build_clean_copy(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = BuildCleanCopySvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -25374,6 +26186,9 @@ impl ::prost::Name for ListSecretsRequest {
 pub struct ListSecretsResponse {
     #[prost(message, repeated, tag = "1")]
     pub secrets: ::prost::alloc::vec::Vec<ListedSecret>,
+    /// As SubscribeSecretsResponse says it: an empty list is not none.
+    #[prost(bool, tag = "2")]
+    pub not_shared: bool,
 }
 impl ::prost::Name for ListSecretsResponse {
     const NAME: &'static str = "ListSecretsResponse";
@@ -25389,7 +26204,8 @@ impl ::prost::Name for ListSecretsResponse {
 pub struct AskForCommandRequest {
     #[prost(message, optional, tag = "1")]
     pub run: ::core::option::Option<RunCommand>,
-    /// Saved ones, by their exact names.
+    /// Saved ones, by name. The device its person allows it on finds them: this
+    /// one may not have been given the list.
     #[prost(message, repeated, tag = "2")]
     pub secrets: ::prost::alloc::vec::Vec<WantedSecret>,
 }
@@ -25408,6 +26224,9 @@ pub struct AskForCommandResponse {
     /// One for each secret, with its key.
     #[prost(message, repeated, tag = "1")]
     pub given: ::prost::alloc::vec::Vec<GivenSecret>,
+    /// What the device it was allowed on is called. Empty for this one.
+    #[prost(string, tag = "2")]
+    pub allowed_on: ::prost::alloc::string::String,
 }
 impl ::prost::Name for AskForCommandResponse {
     const NAME: &'static str = "AskForCommandResponse";
@@ -35454,7 +36273,7 @@ pub struct AskApprovalRequest {
     pub why: ::prost::alloc::string::String,
     /// The agent's process works out for itself what an ApprovalRequest says
     /// beyond what the agent asked for: `UseWebsite.host` and `effect`,
-    /// `RunCommand.program` and `runs_project_code`.
+    /// `RunCommand.program` and `script`.
     #[prost(oneof = "ask_approval_request::Wants", tags = "1, 2")]
     pub wants: ::core::option::Option<ask_approval_request::Wants>,
 }
@@ -35462,7 +36281,7 @@ pub struct AskApprovalRequest {
 pub mod ask_approval_request {
     /// The agent's process works out for itself what an ApprovalRequest says
     /// beyond what the agent asked for: `UseWebsite.host` and `effect`,
-    /// `RunCommand.program` and `runs_project_code`.
+    /// `RunCommand.program` and `script`.
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Wants {
         #[prost(message, tag = "1")]

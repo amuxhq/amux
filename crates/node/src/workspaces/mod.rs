@@ -1,35 +1,29 @@
 //! The workspaces agents run in, and the backends behind them.
 //!
-//! A workspace is where an agent runs: a plain folder, a git worktree this
-//! host made, or a wt tree. Which one a folder is in is read from the disk
-//! each time ([`Workspaces::resolve`]), never stored: a folder inside a wt
-//! tree is in that tree; otherwise one inside a git worktree this host made
-//! (its owner marker says so) is in that worktree; otherwise one inside a
-//! repository is in a `folder` workspace at the repository's working tree;
-//! otherwise it is a `folder` workspace of its own. A folder that no longer
-//! exists is a `folder` workspace at its path as written.
+//! A workspace is where an agent runs: a plain folder, or a git worktree
+//! this host made. Which one a folder is in is read from the disk each time
+//! ([`Workspaces::resolve`]), never stored: one inside a git worktree this
+//! host made (its owner marker says so) is in that worktree; otherwise one
+//! inside a repository is in a `folder` workspace at the repository's working
+//! tree; otherwise it is a `folder` workspace of its own. A folder that no
+//! longer exists is a `folder` workspace at its path as written.
 //!
-//! Each kind with a backend has two halves: its [`Maker`] plans, makes,
-//! starts and removes it, and its [`Holder`] counts amux's claim beside the
-//! holds from outside amux, stops it once nothing holds it and gives the
-//! environment agents run in. A `folder` workspace has neither: it is never
-//! made, started, stopped or removed.
+//! A [`Maker`] plans, makes and removes the workspaces of one kind. A
+//! `folder` workspace has none: it is never made or removed.
 //!
 //! "Made by this host" lives with the workspace, so it survives store
-//! resets: a git worktree carries `amux-owner` in its private git directory, holding the host's
-//! id, and a wt tree's owner is `amux:<host id>`. A workspace another host
-//! made is hand-made to this one.
+//! resets: a git worktree carries `amux-owner` in its private git directory,
+//! holding the host's id. A workspace another host made is hand-made to this
+//! one.
 //!
-//! Everything here blocks on git, the file system and wt's locks: the
-//! driver calls it off the core's thread.
+//! Everything here blocks on git and the file system: the driver calls it
+//! off the core's thread.
 
-use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
+use agent_dir::Clock;
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom, WorkspaceDone,
     WorkspaceJob,
@@ -40,43 +34,12 @@ use crate::plain_paths::canonical;
 
 mod clear;
 pub(crate) mod git;
-// out of scope on Windows: wt
-#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-pub(crate) mod wt;
+pub(crate) mod needs;
+pub(crate) mod start;
 
 pub use git::WORKTREES;
 
-/// The environment a workspace gives the agents in it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Environment {
-    pub vars: BTreeMap<String, String>,
-    /// Folders ahead of the `PATH` the agent is launched with.
-    pub path_prefix: Vec<PathBuf>,
-}
-
-impl Environment {
-    /// Joins this environment to a provider's, its `PATH` in front of the
-    /// one `env` sets, or else the daemon's own.
-    pub fn apply(&self, env: &mut BTreeMap<String, String>) {
-        env.extend(self.vars.clone());
-        if self.path_prefix.is_empty() {
-            return;
-        }
-        let inherited = env
-            .get("PATH")
-            .cloned()
-            .or_else(|| std::env::var("PATH").ok());
-        let mut path: Vec<String> = self
-            .path_prefix
-            .iter()
-            .map(|folder| folder.to_string_lossy().into_owned())
-            .collect();
-        path.extend(inherited.filter(|inherited| !inherited.is_empty()));
-        env.insert("PATH".to_owned(), path.join(":"));
-    }
-}
-
-/// What makes, starts and removes the workspaces of one kind.
+/// What makes and removes the workspaces of one kind.
 pub(crate) trait Maker: Send + Sync {
     /// A new workspace named `name` of the repository `folder` is in, its
     /// branch starting at `from`, checked against what is on this machine without the network; none
@@ -87,44 +50,19 @@ pub(crate) trait Maker: Send + Sync {
         name: &str,
         from: &StartFrom,
     ) -> Result<Option<Planned>, PlanRefusal>;
-    /// Makes the workspace by its plan, owned by this host. A setup it
-    /// starts may go on after it returns.
-    fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String>;
-    /// Runs its start hook.
-    fn start(&self, workspace: &Key) -> Result<(), String>;
-    /// Removes it without waiting for anyone: one held, or with changes and
-    /// no `discard`, is kept and no longer this host's.
+    /// Makes the workspace by its plan, owned by this host, and says what a
+    /// worktree got.
+    fn make(&self, workspace: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String>;
+    /// Removes it: one with changes and no `discard` is kept and no longer
+    /// this host's.
     fn delete(&self, workspace: &Key, discard: bool) -> Removal;
     /// The workspaces of this kind this host made, as they say on disk.
     fn owned(&self) -> Vec<Key>;
 }
 
-/// What holds the workspaces of one kind on amux's behalf, beside the holds
-/// from outside amux it cannot see.
-pub(crate) trait Holder: Send + Sync {
-    /// The workspace containing `folder` (canonical), if it is of this
-    /// kind, and whether this host made it.
-    fn resolve(&self, folder: &Path) -> Option<Resolved>;
-    /// Takes amux's claim without waiting: false when the claim must wait,
-    /// for a stop hook that runs, through [`Holder::claim`].
-    fn try_claim(&self, workspace: &Key) -> Result<bool, String>;
-    /// Takes amux's claim, waiting for a stop hook that runs.
-    fn claim(&self, workspace: &Key) -> Result<(), String>;
-    /// Releases amux's claim.
-    fn release(&self, workspace: &Key);
-    /// Waits until nothing else holds the workspace, then stops it unless a
-    /// person pinned it.
-    fn stop_when_unheld(&self, workspace: &Key) -> Result<(), String>;
-    /// What its agents run with; none when it gives nothing.
-    fn environment(&self, workspace: &Key) -> Result<Option<Environment>, String>;
-}
-
 /// One profile's backends.
 pub struct Workspaces {
     git: git::GitBackend,
-    // out of scope on Windows: wt
-    #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-    wt: wt::WtBackend,
     /// On a sandbox, what makes the checkout it is for.
     checkout: Option<Arc<dyn Maker>>,
     /// Held while cleared folders are deleted, so the disk does one
@@ -134,16 +72,10 @@ pub struct Workspaces {
 
 impl Workspaces {
     /// The backends of the host `host`: git worktrees under `worktrees`, by
-    /// repository then name, and wt trees from wt's home at `wt_home`, or
-    /// wt's own default (`$WT_HOME`, else `~/.wt`).
-    pub fn new(host: Uuid, worktrees: PathBuf, wt_home: Option<PathBuf>) -> Self {
-        // Read only where there is a wt backend to give it to.
-        let _ = &wt_home;
+    /// repository then name.
+    pub fn new(host: Uuid, worktrees: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self {
-            git: git::GitBackend::new(host, worktrees),
-            // out of scope on Windows: wt
-            #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-            wt: wt::WtBackend::new(host, wt_home),
+            git: git::GitBackend::new(host, worktrees, clock),
             checkout: None,
             deleting: Mutex::default(),
         }
@@ -158,33 +90,15 @@ impl Workspaces {
     }
 
     fn maker(&self, kind: Kind) -> Option<&dyn Maker> {
-        // out of scope on Windows: wt
-        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        if kind == Kind::Wt {
-            return Some(&self.wt);
-        }
         match kind {
-            Kind::Folder | Kind::Wt => None,
+            Kind::Folder => None,
             Kind::Git => Some(&self.git),
             Kind::Checkout => self.checkout.as_deref(),
         }
     }
 
-    fn holder(&self, kind: Kind) -> Option<&dyn Holder> {
-        // out of scope on Windows: wt
-        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        if kind == Kind::Wt {
-            return Some(&self.wt);
-        }
-        match kind {
-            Kind::Folder | Kind::Wt | Kind::Checkout => None,
-            Kind::Git => Some(&self.git),
-        }
-    }
-
-    /// Plans a new workspace named `name` of the repository `folder` is in:
-    /// a wt tree when wt is configured for it, else a git worktree. Its
-    /// branch starts at `from`, which is fetched as it is made.
+    /// Plans a new worktree named `name` of the repository `folder` is in.
+    /// Its branch starts at `from`, which is fetched as it is made.
     pub fn plan(
         &self,
         folder: &Path,
@@ -209,11 +123,6 @@ impl Workspaces {
                 wire::ErrorCode::FailedPrecondition,
                 format!("{branch:?} cannot be a branch name"),
             ));
-        }
-        // out of scope on Windows: wt
-        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        if let Some(planned) = self.wt.plan(folder, name, from)? {
-            return Ok(planned);
         }
         self.git
             .plan(folder, name, from)?
@@ -243,11 +152,6 @@ impl Workspaces {
                 made_here: false,
             };
         };
-        // out of scope on Windows: wt
-        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        if let Some(resolved) = self.wt.resolve(&canonical) {
-            return resolved;
-        }
         if let Some(resolved) = self.git.resolve(&canonical) {
             return resolved;
         }
@@ -261,7 +165,7 @@ impl Workspaces {
     }
 
     /// Whether `folder` (canonical) is in a workspace amux made for an
-    /// agent: one this host made, by either backend, or any under the
+    /// agent: one this host made, or any under the
     /// installation's worktrees, the old path's included, which mark none.
     pub fn made_by_amux(&self, folder: &Path) -> bool {
         self.git.holds(folder)
@@ -272,23 +176,14 @@ impl Workspaces {
 
     /// Every workspace this host made, of every kind.
     pub fn owned(&self) -> Vec<Key> {
-        let owned = self.git.owned();
-        // out of scope on Windows: wt
-        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        let owned = owned.into_iter().chain(self.wt.owned()).collect();
-        owned
+        self.git.owned()
     }
 
-    pub fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String> {
+    pub fn make(&self, workspace: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String> {
         match self.maker(workspace.kind) {
             Some(maker) => maker.make(workspace, plan),
             None => Err(format!("this host makes no {:?} workspace", workspace.kind)),
         }
-    }
-
-    pub fn start(&self, workspace: &Key) -> Result<(), String> {
-        self.maker(workspace.kind)
-            .map_or(Ok(()), |maker| maker.start(workspace))
     }
 
     pub fn delete(&self, workspace: &Key, discard: bool) -> Removal {
@@ -297,17 +192,11 @@ impl Workspaces {
     }
 
     /// Moves the heavy build folders out of a worktree this host made, for
-    /// [`Workspaces::delete_cleared`] to delete. One something holds is left
-    /// as it is.
+    /// [`Workspaces::delete_cleared`] to delete.
     pub fn clear(&self, workspace: &Key) -> Result<(), String> {
         let resolved = self.resolve(&workspace.id);
         if resolved.workspace != *workspace || !resolved.made_here {
             return Err("it is not this host's any more".to_owned());
-        }
-        // out of scope on Windows: wt
-        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        if workspace.kind == Kind::Wt {
-            self.wt.check_unheld(workspace)?;
         }
         let home = os::paths::home_dir().unwrap_or_default();
         clear::set_aside(Path::new(&workspace.id), &home)
@@ -319,36 +208,10 @@ impl Workspaces {
         let _one = self.deleting.lock().unwrap();
         clear::delete(Path::new(&workspace.id));
     }
-
-    pub fn try_claim(&self, workspace: &Key) -> Result<bool, String> {
-        self.holder(workspace.kind)
-            .map_or(Ok(true), |holder| holder.try_claim(workspace))
-    }
-
-    pub fn claim(&self, workspace: &Key) -> Result<(), String> {
-        self.holder(workspace.kind)
-            .map_or(Ok(()), |holder| holder.claim(workspace))
-    }
-
-    pub fn release(&self, workspace: &Key) {
-        if let Some(holder) = self.holder(workspace.kind) {
-            holder.release(workspace);
-        }
-    }
-
-    pub fn stop_when_unheld(&self, workspace: &Key) -> Result<(), String> {
-        self.holder(workspace.kind)
-            .map_or(Ok(()), |holder| holder.stop_when_unheld(workspace))
-    }
-
-    pub(crate) fn environment(&self, workspace: &Key) -> Result<Option<Environment>, String> {
-        self.holder(workspace.kind)
-            .map_or(Ok(None), |holder| holder.environment(workspace))
-    }
 }
 
 /// Runs one of the core's workspace jobs, blocking, and says what it came
-/// to. A claim taken here is one that waited for a stop hook.
+/// to.
 pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
     match job {
         WorkspaceJob::Plan { folder, name, from } => {
@@ -359,29 +222,14 @@ pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
             folder,
         },
         WorkspaceJob::Owned => WorkspaceDone::Owned(backends.owned()),
-        WorkspaceJob::Make { workspace, plan } => WorkspaceDone::Made {
-            result: backends.make(&workspace, &plan),
-            workspace,
-        },
-        WorkspaceJob::TakeClaim { workspace } => WorkspaceDone::Claimed {
-            result: backends.claim(&workspace),
-            workspace,
-        },
-        WorkspaceJob::ReleaseClaim { workspace } => {
-            backends.release(&workspace);
-            WorkspaceDone::Claimed {
+        WorkspaceJob::Make { workspace, plan } => {
+            let made = backends.make(&workspace, &plan);
+            WorkspaceDone::Made {
                 workspace,
-                result: Ok(()),
+                worktree: made.clone().unwrap_or_default(),
+                result: made.map(drop),
             }
         }
-        WorkspaceJob::Start { workspace } => WorkspaceDone::Started {
-            result: backends.start(&workspace),
-            workspace,
-        },
-        WorkspaceJob::StopWhenUnheld { workspace } => WorkspaceDone::Stopped {
-            result: backends.stop_when_unheld(&workspace),
-            workspace,
-        },
         WorkspaceJob::Delete { workspace, discard } => WorkspaceDone::Deleted {
             removal: backends.delete(&workspace, discard),
             workspace,
@@ -449,103 +297,10 @@ pub(crate) fn canonical_beyond(path: &Path) -> PathBuf {
     }
 }
 
-/// How long a fetch may take before what was fetched last is used instead.
-const FETCH_PATIENCE: Duration = Duration::from_secs(60);
-
-/// Fetches `from` of the repository's `origin` into the ref `to`. It asks
-/// nobody for a password: there is nobody at the daemon's terminal.
-fn fetch(repository: &Path, from: &str, to: &str) -> Result<(), String> {
-    let refspec = format!("+{from}:{to}");
-    let mut fetching = Command::new(git_facts::program())
-        .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"])
-        .args(["origin", &refspec])
-        .current_dir(repository)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .spawn()
-        .map_err(|error| format!("running git: {error}"))?;
-    let started = Instant::now();
-    let status = loop {
-        match fetching.try_wait().map_err(|error| error.to_string())? {
-            Some(status) => break status,
-            None if started.elapsed() > FETCH_PATIENCE => {
-                let _ = fetching.kill();
-                let _ = fetching.wait();
-                return Err(format!("fetching {from} from origin took too long"));
-            }
-            None => std::thread::sleep(Duration::from_millis(20)),
-        }
-    };
-    if status.success() {
-        return Ok(());
-    }
-    let mut said = String::new();
-    if let Some(mut stderr) = fetching.stderr.take() {
-        let _ = stderr.read_to_string(&mut said);
-    }
-    Err(format!("fetching {from} from origin: {}", said.trim()))
-}
-
 /// The commit `name` names, when there is one.
 fn commit(repository: &Path, name: &str) -> Option<String> {
     let name = format!("{name}^{{commit}}");
     git(repository, &["rev-parse", "--verify", "--quiet", &name]).ok()
-}
-
-/// The commit a new branch of the repository `folder` is in starts from,
-/// fetched first when `origin` is where it is. Offline, what was fetched
-/// last serves for a branch.
-pub(crate) fn start_commit(folder: &Path, from: &StartFrom) -> Result<String, String> {
-    match from {
-        StartFrom::Checkout => {
-            commit(folder, "HEAD").ok_or_else(|| "nothing is checked out to start from".to_owned())
-        }
-        StartFrom::DefaultBranch => {
-            let name = default_branch(folder)
-                .ok_or_else(|| "the repository has no default branch".to_owned())?;
-            let fetched = fetch_branch(folder, &name);
-            commit(folder, &format!("refs/remotes/origin/{name}"))
-                .or_else(|| commit(folder, &format!("refs/heads/{name}")))
-                .ok_or_else(|| no_branch(&name, fetched))
-        }
-        StartFrom::Branch(name) => {
-            let fetched = fetch_branch(folder, name);
-            let theirs = commit(folder, &format!("refs/remotes/origin/{name}"));
-            let own = commit(folder, &format!("refs/heads/{name}"));
-            match (own, theirs) {
-                // Ahead of origin's: it has commits not pushed yet.
-                (Some(own), Some(theirs))
-                    if git(folder, &["merge-base", "--is-ancestor", &theirs, &own]).is_ok() =>
-                {
-                    Ok(own)
-                }
-                (own, theirs) => theirs.or(own).ok_or_else(|| no_branch(name, fetched)),
-            }
-        }
-        StartFrom::PullRequest(number) => {
-            // Under a ref of amux's own, so its commits count as kept
-            // elsewhere and a branch nobody added to goes with its worktree.
-            let kept = format!("refs/amux/pull/{number}");
-            fetch(folder, &format!("refs/pull/{number}/head"), &kept)?;
-            commit(folder, &kept).ok_or_else(|| format!("pull request {number} has no commits"))
-        }
-    }
-}
-
-fn fetch_branch(repository: &Path, name: &str) -> Result<(), String> {
-    git(repository, &["remote", "get-url", "origin"])?;
-    fetch(
-        repository,
-        &format!("refs/heads/{name}"),
-        &format!("refs/remotes/origin/{name}"),
-    )
-}
-
-fn no_branch(name: &str, fetched: Result<(), String>) -> String {
-    let why = fetched.err().map(|why| format!(": {why}"));
-    format!("there is no branch {name}{}", why.unwrap_or_default())
 }
 
 /// The repository's default branch: `origin`'s, else `main` or `master`,
@@ -569,42 +324,16 @@ pub(crate) fn default_branch(repository: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What `folder` has checked out, and where a branch made from it starts:
-/// the branch it is on, and the commit a new branch starts from when that
-/// is not the repository's default branch, which a new branch instead
-/// takes as freshly fetched. A repository with no `origin` has no default
-/// to fetch, so a new branch starts from the folder's commit.
-// out of scope on Windows: wt
-#[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-pub(crate) fn branch_start(folder: &Path) -> (Option<String>, Option<String>) {
-    let branch = git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
-    let default = git(
-        folder,
-        &[
-            "symbolic-ref",
-            "--quiet",
-            "--short",
-            "refs/remotes/origin/HEAD",
-        ],
-    )
-    .ok()
-    .and_then(|origin| origin.strip_prefix("origin/").map(str::to_owned));
-    if branch.is_some() && branch == default {
-        return (branch, None);
-    }
-    let head = git(
-        folder,
-        &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-    )
-    .ok();
-    (branch, head)
+/// The branch `folder` has checked out.
+fn checked_out(folder: &Path) -> Option<String> {
+    git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()
 }
 
 /// Deletes `branch` from the repository at `main` when it has no commits of
 /// its own, by the rule a delete's warning also counts with
 /// ([`git_facts::branch_own_commits`]): its tip is reachable from another
-/// ref. Neither git nor wt records where a branch started, and the base
-/// moves, so reachability is the only test that works.
+/// ref. Git does not record where a branch started, and the base moves, so
+/// reachability is the only test that works.
 pub(crate) fn delete_if_empty(main: &Path, branch: &str) -> Result<bool, String> {
     let own = git_facts::branch_own_commits(main, branch).map_err(|error| error.to_string())?;
     if !git_facts::branch_goes(own) {

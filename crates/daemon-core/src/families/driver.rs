@@ -111,7 +111,7 @@ impl Daemon {
             tracing::warn!(agent = %crate::hex(&agent.0), %error, "marking an agent's end failed");
         }
         out.push(Output::ForgetAgent { agent });
-        self.member_slept(agent, out);
+        self.member_gave_up(agent, out);
         // The operation that waited on the process is done first: a stop
         // that met a suspension leaves the row exited before a message
         // waiting out the exit is judged against it again, so it resumes

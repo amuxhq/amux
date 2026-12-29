@@ -22,6 +22,8 @@ pub(super) struct Letting {
     going: BTreeSet<Vec<u8>>,
     /// This app says it guards vaults.
     guarding: bool,
+    /// The person was looking at it then.
+    looking: bool,
 }
 
 /// The devices the person was asked about and did not let in.
@@ -49,7 +51,7 @@ fn kept(profile: &ProfileId) -> String {
     format!("secrets-not-now/{}", id.collect::<String>())
 }
 
-fn own<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a [u8]> {
+pub(super) fn own<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a [u8]> {
     Some(told.fleet_so_far(profile)?.here()?.host_id())
 }
 
@@ -72,6 +74,13 @@ pub(super) fn others<'a>(profile: &ProfileId, told: &'a Told) -> Vec<(&'a Secret
         }
     };
     others.map(|it| (it, standing(it))).collect()
+}
+
+/// The button to allow what this device then asks its person who they are for.
+pub(crate) fn allow(profile: &ProfileId, told: &Told) -> String {
+    let own = own(profile, told);
+    let mut devices = said(profile, told).into_iter().flat_map(|it| &it.devices);
+    words::allow(devices.find(|it| Some(&it.host_id[..]) == own))
 }
 
 /// Whether this device opens the secret of this id.
@@ -145,11 +154,16 @@ impl Letting {
     ) -> Option<(String, String)> {
         let told = cx.told();
         let own = said(profile, told).and_then(|_| own(profile, told));
-        if let Some(own) = own.map(<[u8]>::to_vec)
-            && !std::mem::replace(&mut self.guarding, true)
-        {
+        let own = own.map(<[u8]>::to_vec);
+        let looking = cx.facts().active;
+        let came_back = looking && !std::mem::replace(&mut self.looking, looking);
+        if let Some(own) = own {
             let profile = profile.clone();
-            cx.effect(Effect::GuardSecrets { profile, own });
+            if !std::mem::replace(&mut self.guarding, true) {
+                cx.effect(Effect::GuardSecrets { profile, own });
+            } else if came_back {
+                cx.effect(Effect::SayWhatOpens { profile });
+            }
         }
         if matches!(self.not_now, NotNow::Unasked) {
             let name = kept(profile);

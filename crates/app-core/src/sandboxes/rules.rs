@@ -10,10 +10,10 @@ use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId, Told};
 
 /// Whether the person may be sent there from what is shown here.
-fn may_go(url: &str) -> bool {
-    let clouds = wire::clouds::CLOUDS.iter();
-    let mut urls = clouds.flat_map(|cloud| [cloud.billing_page, cloud.status_page]);
-    urls.any(|one| one == url)
+fn may_go(url: &str, known: Known<'_>) -> bool {
+    let mut status = wire::clouds::CLOUDS.iter().map(|cloud| cloud.status_page);
+    let mut billing = known.companies().map(|at| known.billing(&at.provider_id));
+    status.any(|one| one == url) || billing.any(|one| one == Some(url))
 }
 
 /// How the account stands, where it doesn't have what sandboxes in the cloud
@@ -223,7 +223,7 @@ impl Sandboxes {
                 self.goes(SandboxesAct::Yours { device, yours }, not_done, sent);
             }
             SandboxesAct::GoTo(url) => {
-                if may_go(&url) {
+                if Known::of(profile, cx.told()).is_some_and(|known| may_go(&url, known)) {
                     cx.effect(Effect::OpenUrl(url));
                 }
             }
@@ -422,7 +422,7 @@ impl Sandboxes {
     fn try_again(&mut self, cx: &mut Cx<'_>) {
         self.trying.retain_mut(|one| {
             while let Some(now) = cx.next(&mut one.wanted) {
-                if now.power() == SandboxPower::Awake || words::needs_them(now.trouble()) {
+                if now.power() == SandboxPower::Awake || words::is_hopeless(now.trouble()) {
                     return false;
                 }
                 one.answered = now.trouble() != SandboxTrouble::Unspecified;

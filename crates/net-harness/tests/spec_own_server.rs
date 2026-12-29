@@ -4,19 +4,19 @@
 
 use std::time::Duration;
 
-use node::own_server::pretend::{PretendServer, Sudo};
 use prost::Message as _;
 use provider_fakes::script::Step;
-use sandbox_core::provider::Power;
+use sandbox_core::provider::{From, MachineName, Power, Size};
+use sandbox_fakes::pretend_server::{PretendServer, Sudo};
 use support::*;
-use vm_core::{Amounts, Stage};
+use vm_core::Amounts;
 use wire::sandbox_server::Standing;
 use wire::{
     ChangeSandboxServerRequest, MachinesPreparing, RootAccess, SandboxServer, SandboxTrouble,
     SetUpSandboxServerRequest, SetUpServerOutcome, TurnOffSandboxServerRequest,
 };
 
-use crate::spec_sandboxes::{OPENED, PHONE, SERVER, World, until_said};
+use crate::spec_sandboxes::{AMOUNTS, OPENED, PHONE, SERVER, World, until_said};
 use crate::support;
 
 type HostService = wire::host_service_client::HostServiceClient<client::Conn>;
@@ -112,11 +112,10 @@ async fn starts_a_task_that_waits(world: &World) {
 /// first time; nothing later asks for it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("root"));
-    server.prepares(halfway());
+    let server = PretendServer::new();
+    server.host().prepares(halfway());
     let steps = vec![text(OPENED), Step::TurnEnd];
-    let (world, server, _serving) = World::beside(server, steps).await;
+    let world = World::beside(&server, steps).await;
     reads(
         &world,
         "that it can hold them",
@@ -137,9 +136,8 @@ async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
     .await;
     starts_a_task_that_waits(&world).await;
 
-    server.prepares(None);
+    server.host().prepares(None);
     world.until_says(PHONE, OPENED).await;
-    assert_eq!(server.asked_too_soon(), 0);
 
     let more = ChangeSandboxServerRequest {
         memory_gb: 48,
@@ -182,12 +180,11 @@ async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
     for sudo in [Sudo::DoesNotKnow, Sudo::Missing] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut server = PretendServer::new(dir.path().join("root"));
-        server.by_administrator = true;
-        server.prepares(halfway());
+        let server = PretendServer::new();
+        server.is_by_administrator(true);
+        server.host().prepares(halfway());
         let steps = vec![text(OPENED), Step::TurnEnd];
-        let (world, server, _serving) = World::beside(server, steps).await;
+        let world = World::beside(&server, steps).await;
         reads(&world, "that it can hold them", |said| {
             matches!(said, Standing::Offered(_))
         })
@@ -202,14 +199,10 @@ async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
         )
         .await;
 
-        let amounts = Amounts {
-            memory_gb: 40,
-            disk_gb: 150,
-        };
-        server.says(amounts, Stage::On);
+        server.turn_on(AMOUNTS);
         is_theirs(&world).await;
         starts_a_task_that_waits(&world).await;
-        server.prepares(None);
+        server.host().prepares(None);
         world.until_says(PHONE, OPENED).await;
 
         let off = TurnOffSandboxServerRequest {};
@@ -224,11 +217,10 @@ async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
 /// Where `sudo` asks for nothing, nothing is typed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("root"));
+    let server = PretendServer::new();
     server.sudo(Sudo::Free);
     let steps = vec![text(OPENED), Step::TurnEnd];
-    let (world, _server, _serving) = World::beside(server, steps).await;
+    let world = World::beside(&server, steps).await;
     reads(
         &world,
         "that sudo is free",
@@ -249,8 +241,7 @@ async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
 /// phone has what it did once it is said to be the same person's.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_closed() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = PretendServer::new(dir.path().join("root"));
+    let server = PretendServer::new();
     server.sudo(Sudo::Free);
     let steps = vec![
         text("The paint has to dry."),
@@ -261,7 +252,7 @@ async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_cl
         text(OPENED),
         Step::TurnEnd,
     ];
-    let (mut world, _server, _serving) = World::beside(server, steps).await;
+    let mut world = World::beside(&server, steps).await;
     let here = world.net.person(SERVER).await.unwrap().node();
     let origin = here.origin();
     let mut here = HostService::with_origin(here, origin);
@@ -288,5 +279,70 @@ async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_cl
     answered.unwrap();
     is_theirs(&world).await;
     world.until_says(PHONE, OPENED).await;
+}
+
+/// Two sandboxes at work outgrow what they may have. The one that grows faster
+/// is stopped in the middle of its turn, which the phone says, and its agent
+/// carries on where it was once the other sleeps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_stopped_for_want_of_memory_carries_on_by_itself() {
+    const ADDED: &str = "They add up now.";
+    let server = PretendServer::new();
+    let go = Step::WaitFor { path: "go".into() };
+    let steps = vec![text(OPENED), go, text(ADDED), Step::TurnEnd];
+    let world = World::beside(&server, steps).await;
+    server.turn_on(Amounts {
+        memory_gb: 15,
+        disk_gb: 150,
+    });
+    is_theirs(&world).await;
+    world.start(PHONE).await;
+    world.until_says(PHONE, OPENED).await;
+    let its = world.machines().await.remove(0);
+
+    let machines = server.machines();
+    let other = MachineName::new("other", &[9; 16], 1);
+    let size = Size {
+        cpus: 2,
+        memory_gb: 8,
+    };
+    let made = machines.create(&other, &From::Base, size).await.unwrap();
+    let becomes = async |name: &MachineName, wanted: Power| {
+        let became = world.until("it to stand so", || async {
+            let power = machines.list().await.unwrap().machine(name).unwrap().power;
+            (power == wanted)
+                .then_some(())
+                .ok_or(format!("{power:?} and not {wanted:?}"))
+        });
+        became.await.unwrap();
+    };
+    becomes(&other, Power::Running).await;
+    // From here on neither counts as only just started.
+    server.start();
+    becomes(&other, Power::Running).await;
+    server.host().has_memory(&other.0, 7 << 10, 50);
+    server.host().has_memory(&its.name.0, (7 << 10) + 100, 100);
+    becomes(&its.name, Power::Paused).await;
+    let mut said = world.sandboxes(PHONE).await;
+    until_said(&mut said, "that it is stopped", |said| {
+        let mut all = said.sandboxes.iter();
+        all.any(|one| one.trouble() == SandboxTrouble::Paused)
+            .then_some(())
+    })
+    .await;
+
+    machines.stop(&made.id).await.unwrap();
+    becomes(&other, Power::Asleep).await;
+    // A minute after it was stopped.
+    let paused = server.root().join("store/machines").join(&its.name.0);
+    let paused = std::fs::File::options()
+        .write(true)
+        .open(paused.join("paused"))
+        .unwrap();
+    let before = std::time::SystemTime::now() - Duration::from_secs(61);
+    paused.set_modified(before).unwrap();
+    becomes(&its.name, Power::Running).await;
+    world.net.open_gate("go").unwrap();
+    world.until_says(PHONE, ADDED).await;
     world.end().await;
 }

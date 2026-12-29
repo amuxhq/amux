@@ -7,9 +7,10 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::{Client, Method, RequestBuilder};
+use sandbox_core::device::Ms;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    NAME_PREFIX, Power, ProviderError, RunOutput, SavedCopy, Size,
+    NAME_PREFIX, Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,6 +31,9 @@ const HELD: Duration = Duration::from_secs(15 * 60);
 /// always goes to sleep by its own hand.
 const UNUSED: Duration = Duration::from_secs(5 * 60);
 const IDLE: Duration = Duration::from_secs(2 * 60);
+/// A fork is one deeper than what it is of, and none is deeper than eight.
+/// The first copy is a machine of its own, and a sandbox is a fork of the last.
+const UPDATES: u32 = 6;
 
 const SLEEP: &str = "/.sprite/bin/sprite-env suspend";
 const STAY_AWAKE: &str = "/.sprite/bin/sprite-env keep-awake --for 15m";
@@ -50,6 +54,15 @@ const RUN_WITHIN: Duration = Duration::from_secs(600);
 const WORKS_WITHIN: Duration = Duration::from_secs(180);
 /// The most of each output that is answered.
 const MOST_OUTPUT: u32 = 10 << 20;
+
+/// Fly's prices in dollars on 29 December 2026, from
+/// <https://fly.io/pricing>: an hour of a CPU, of a GiB of memory, of a GiB
+/// written to while it runs and of a GiB kept, and a write to what is kept.
+const CPU_HOUR: f64 = 0.0385;
+const MEMORY_HOUR: f64 = 0.021875;
+const HOT_HOUR: f64 = 0.000683;
+const KEPT_HOUR: f64 = 0.000027;
+const WRITE: f64 = 0.005 / 1_000.0;
 
 const fn size(cpus: u32, memory_gb: u32) -> Size {
     Size { cpus, memory_gb }
@@ -92,6 +105,20 @@ impl Sprites {
             asked = asked.query(&[("continuation_token", from)]);
         }
         http::answer(WHO, asked).await
+    }
+
+    /// What every Sprite of amux's used since `from`, at Fly's prices.
+    async fn spent(&self, from: Ms) -> Result<u64, ProviderError> {
+        let asked = self
+            .ask(Method::GET, "usage")
+            .query(&[("start", &*http::time(from)), ("group_by", "sprite")]);
+        let used: Measured = http::answer(WHO, asked).await.map_err(error)?;
+        let ours = used.usage.iter().filter(|used| {
+            // After what Fly calls the group it is in.
+            let name = used.sprite_ref.rsplit('/').next();
+            name.is_some_and(|name| name.starts_with(NAME_PREFIX))
+        });
+        Ok(http::micros(ours.map(Used::dollars).sum()))
     }
 
     async fn info(&self, name: &str) -> Result<Sprite, ProviderError> {
@@ -137,6 +164,35 @@ struct Page {
     next_continuation_token: Option<String>,
     /// The organisation's name.
     name: String,
+}
+
+#[derive(Deserialize)]
+struct Measured {
+    usage: Vec<Used>,
+}
+
+/// What one Sprite used. What was not measured is null.
+#[derive(Deserialize)]
+struct Used {
+    sprite_ref: String,
+    cpu_time_sec: Option<f64>,
+    reserved_memory_byte_sec: Option<f64>,
+    hot_storage_byte_sec: Option<f64>,
+    /// With the memory of a Sprite that sleeps.
+    storage_byte_sec: Option<f64>,
+    storage_write_requests: Option<f64>,
+}
+
+impl Used {
+    fn dollars(&self) -> f64 {
+        let hours = |seconds: Option<f64>| seconds.unwrap_or(0.0) / 3_600.0;
+        let gib_hours = |bytes| hours(bytes) / f64::from(1 << 30);
+        hours(self.cpu_time_sec) * CPU_HOUR
+            + gib_hours(self.reserved_memory_byte_sec) * MEMORY_HOUR
+            + gib_hours(self.hot_storage_byte_sec) * HOT_HOUR
+            + gib_hours(self.storage_byte_sec) * KEPT_HOUR
+            + self.storage_write_requests.unwrap_or(0.0) * WRITE
+    }
 }
 
 #[derive(Deserialize)]
@@ -191,6 +247,7 @@ impl Sprite {
             id: CopyRef(self.name.clone()),
             // A Sprite that is left alone stays.
             idle_since: None,
+            disk_bytes: None,
         })
     }
 
@@ -285,12 +342,28 @@ impl SandboxProvider for Sprites {
             default_size: SIZES[2],
             sizes: SIZES.into(),
             resizes: true,
+            base: Some(base::image().to_owned()),
+            updates: Some(UPDATES),
         }
     }
 
     async fn check(&self) -> Result<Account, ProviderError> {
         let page = self.page(NAME_PREFIX, 1, None).await.map_err(error)?;
         Ok(Account { label: page.name })
+    }
+
+    async fn usage(&self, since: Since) -> Result<Usage, ProviderError> {
+        let [today, week, month] = since.each(|from| self.spent(from));
+        Ok(Usage {
+            spent: [Some(today.await?), Some(week.await?), Some(month.await?)],
+            is_reckoned: true,
+            ..Usage::default()
+        })
+    }
+
+    /// Its account is an organisation, by the name its page has.
+    fn billing_page(&self, label: &str) -> Option<String> {
+        Some(format!("https://fly.io/dashboard/{label}/billing"))
     }
 
     async fn list(&self) -> Result<Listing, ProviderError> {
@@ -458,6 +531,7 @@ impl SandboxProvider for Sprites {
             id: CopyRef(id.0.clone()),
             name: name.clone(),
             idle_since: None,
+            disk_bytes: None,
         })
     }
 

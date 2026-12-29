@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use sandbox_core::device::Trouble;
 use wire::list_start_points_request::Of;
 use wire::{SandboxTrouble, start_from};
 
@@ -13,8 +14,8 @@ use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
-use crate::sandboxes::{Known, SandboxButton, SandboxNotice, Sandboxes, words};
-use crate::{NewAgentChoices, Offer, Why};
+use crate::sandboxes::{Known, Sandboxes, words};
+use crate::{Button, NewAgentChoices, Notice, Offer, Why};
 
 /// How long the branches are waited for before the menu stops saying so.
 /// One can always be typed.
@@ -342,11 +343,10 @@ impl NewAgent {
             return Err(Why::NoRepository);
         }
         let provider = self.provider(profile, told).ok_or(Why::NoProvider)?;
-        let provider = known.provider(&provider).ok_or(Why::NoProvider)?;
+        let trouble = known.provider(&provider).map(|at| at.trouble());
+        let trouble = trouble.and_then(words::known);
         // What passes by itself holds nothing up: the chat says it waits.
-        if let Some(SandboxTrouble::SignIn | SandboxTrouble::Plan | SandboxTrouble::NeedsPro) =
-            Some(provider.trouble())
-        {
+        if trouble.is_some_and(Trouble::only_the_person_can_fix_it) {
             return Err(Why::ProviderInTrouble);
         }
         let agent = self.page.agent.as_ref();
@@ -516,6 +516,12 @@ impl NewAgent {
             format!("Works in it as it is, {there}"),
         )];
         if folder.is_some_and(|folder| in_repository(folder, host) != Some(false)) {
+            let there = match host {
+                Some(host) if host.here() && host.platform() == wire::Platform::Macos => {
+                    "on this Mac"
+                }
+                _ => &there,
+            };
             let detail = format!("Its own folder and branch, {there}");
             choices.push(choice(RunsIn::NewWorktree, "New Worktree", detail));
         }
@@ -753,25 +759,23 @@ impl NewAgent {
         profile: &ProfileId,
         sandboxes: &Sandboxes,
         told: &Told,
-    ) -> Option<SandboxNotice> {
+    ) -> Option<Notice> {
         let of = |does| Offer::Ready(act(profile, does));
         // Who wrote it may still be on its way.
         let outside = self.outside_pull().filter(|_| !self.points.looking());
-        let asks = outside.map(|(number, title)| SandboxNotice {
+        let asks = outside.map(|(number, title)| Notice {
             title,
-            detail: None,
-            waits: false,
-            starts_from_ms: None,
             buttons: vec![
-                SandboxButton {
+                Button {
                     label: "Use It".to_owned(),
                     act: of(NewAgentAct::AllowOutside(number)),
                 },
-                SandboxButton {
+                Button {
                     label: "Choose Another".to_owned(),
                     act: of(NewAgentAct::ChoosingFrom(true)),
                 },
             ],
+            ..Notice::default()
         });
         match self.place(profile, told) {
             RunsIn::Folder => None,

@@ -76,9 +76,20 @@ While it runs, it's in the chat's list of what runs in the background, where you
 can stop it: press **ctrl+o**, then **x**, in the terminal. **Stop** in the chat
 leaves it running.
 
-You allow what you see, so look at what the command is. A script of the project,
-or a program that runs the project's scripts, such as `npm` or `make`, can do
-whatever those say, and the agent may have changed them. The card says so.
+You allow what you see, so look at what the command is. When it names a file of
+the project, amux compares that file with the main branch at GitHub, since an
+agent can change it on its own branch:
+
+| The card says | You can |
+|---|---|
+| **This script was changed on this branch.** | Press **See Changes** to read them in the review. For a command in a terminal, press **Read It** |
+| **This script isn't in Git.** | Press **Read It** |
+| **This script couldn't be compared with GitHub.** | Press **Read It**. GitHub couldn't be reached, or the project isn't there |
+| Nothing | It's the script everybody has |
+
+amux looks only at the file the command names, and not at what that file calls.
+A program that runs the project's scripts, such as `npm` or `make`, names none
+of them.
 
 Hiding has limits. A program that prints only a part of your key, or encodes it
 first, puts that in the chat.
@@ -86,7 +97,7 @@ first, puts that in the chat.
 ### From a terminal
 
 You can use a secret in a terminal of your own too, on a server you reached from
-your phone for example:
+your phone or in a sandbox for example:
 
 ```
 amux secret run --env FLY_API_TOKEN=Fly -- fly deploy
@@ -95,6 +106,15 @@ amux secret run --env FLY_API_TOKEN=Fly -- fly deploy
 Your devices show a card, "A command on" and the device's name, with the exact
 command and folder. Allow it and the program starts in that terminal, with the
 key in the variable you named. You see what it prints and can type to it.
+
+A Mac or PC tells you with a notification when amux is open there but its window
+isn't in front, or shows another of your profiles: "A command on atlas needs
+your Fly key", with the command. Click it to see the card.
+
+The terminal says which of your devices can allow it, and then which did. It
+works on a computer you haven't said is yours: the names go to your devices, and
+the one where you allow it finds the key. If no secret has that name, paste the
+key on the card.
 
 amux can't tell who typed a command, so allow it only if you just ran it. It
 waits for as long as the terminal does: **⌃C** takes the card back. Nothing hides
@@ -111,8 +131,10 @@ Too** adds it to the secret.
 
 ## Save a secret
 
-Open **Secrets** in the settings of the Mac or Windows app, or from your picture
-on a phone. In the terminal, `amux secret add <name>` does the same.
+Open **Secrets**, the keyhole beside Usage in the Mac or Windows app (⌘5, or
+**Ctrl+5** on Windows), or from your picture on a phone. In the terminal app
+press `v`. In a shell, `amux secret add <name>` saves one, and with a name you
+have it replaces that key and keeps the rest.
 
 | | |
 |---|---|
@@ -124,6 +146,11 @@ on a phone. In the terminal, `amux secret add <name>` does the same.
 Your agents, in sandboxes too, can see the name, the description and the
 websites of every secret, so that they can ask for the right one. They never see
 a key. Only you can change what a secret says.
+
+To change one, choose **Change…** in its menu. You can change the description on
+any device. The name and the websites say where the key may go, so they're
+locked with it: a device that can't open the secret asks for the key again to
+change those.
 
 Don't save a key an agent may have without asking. Put that in the project's
 `.env`.
@@ -143,7 +170,10 @@ key there, for that once. A key you paste where it can't be saved is gone after
 that: the card says so, and the agent knows to ask you for it again.
 
 The first device you save a secret on can open them. Let in another from the
-Secrets page there. With two, you don't lose your secrets when you lose one.
+Secrets page there, which shows a tick beside each that can. With two, you don't lose your secrets when you lose one.
+
+When you unpair a device, the page says which secrets it could open, until each
+has a new key or is deleted. The keys are still locked there.
 
 If none of your devices can open a secret any more, nobody can. Delete it, and
 make a new key where the old one came from.

@@ -74,7 +74,6 @@ impl Story {
         use prost::Message as _;
         let about = wire::shared_secret::About {
             name: name.to_owned(),
-            description: format!("What {name} can do"),
             websites: vec!["api.example.com".to_owned()],
             key_saved_at_ms: 1,
         };
@@ -82,6 +81,7 @@ impl Story {
             vault: b"which-vault".to_vec(),
             about: about.encode_to_vec(),
             locked: b"what-is-locked".to_vec(),
+            description: format!("What {name} can do"),
         };
         let name = format!("secret/{}", uuid::Uuid::from_bytes([id; 16]));
         let list = self.runtime.shared();

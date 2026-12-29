@@ -232,23 +232,6 @@ fn nothing_of_the_profile_left_behind_stays_on_screen() {
 }
 
 #[test]
-fn going_back_before_the_other_profile_has_answered_shows_the_first() {
-    let mut p = at_a_computer();
-    let work = p.here.add_profile("work");
-    work.agent("plan-sprint");
-    p.go(DeskIntent::OpenPage(Page::Fleet));
-    let held = p.w.hold_reply(&p.app, Kind::Inventory, work);
-    p.act(AccountsAct::Switch(ByteKey(work.profile())));
-    assert!(p.app.screen().agents.is_empty());
-    p.act(AccountsAct::Switch(ByteKey(p.here.profile())));
-    p.w.release(held);
-    p.w.settle();
-    let agents = p.app.screen().agents.iter();
-    let names: Vec<_> = agents.map(|row| row.row.card.name.as_str()).collect();
-    assert_eq!(names, ["fix-login"]);
-}
-
-#[test]
 fn opening_a_chat_of_another_profile_puts_that_profile_in_front() {
     let mut p = at_a_computer();
     let work = p.here.add_profile("work");

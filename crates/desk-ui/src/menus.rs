@@ -146,6 +146,7 @@ pub(crate) fn all(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) 
                 keys.does("Devices", keys.main('2'), &menu.devices),
                 keys.does("Usage", keys.main('3'), &menu.usage),
                 keys.does("Sandboxes", keys.main('4'), &menu.sandboxes),
+                keys.does("Secrets", keys.main('5'), &menu.secrets),
             ],
         ),
         Item::Under(

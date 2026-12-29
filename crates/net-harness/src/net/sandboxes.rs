@@ -3,6 +3,8 @@
 use provider_fakes::dispatch::{self, Choice, Plan, Runs};
 use provider_fakes::sign_in::Vendor;
 use sandbox_fakes::folders::{Folders, Inside};
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+use sandbox_fakes::pretend_server::PretendServer;
 use sandbox_fakes::rules::Traits;
 
 use super::*;
@@ -13,8 +15,28 @@ impl Net {
     /// with it, so it is dropped before the net is. They clone
     /// `https://example.com/…` from [`Net::repository`].
     pub fn pretend_provider(&self, host: &str, traits: Traits) -> Result<Folders, NetError> {
+        let inside = self.inside(self.host(host)?.dir.join("bin"));
+        Ok(Folders::new(self.machines(), traits, inside)?)
+    }
+
+    /// Has the machines of `server`, whose daemon `host` is, be those of such
+    /// a provider.
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    pub fn machines_of(&self, server: &PretendServer, host: &str) -> Result<(), NetError> {
         let programs = self.host(host)?.dir.join("bin");
-        let inside = Inside {
+        let fake = provider_fakes::binaries::path(dispatch::BINARY);
+        let socat = dispatch::program(&programs, "socat");
+        dispatch::install(&fake, &socat, &Plan::Socat)?;
+        let inside = self.inside(programs);
+        Ok(server.host().runs(&self.machines(), inside)?)
+    }
+
+    fn machines(&self) -> std::path::PathBuf {
+        self.root.path().join("p")
+    }
+
+    fn inside(&self, programs: std::path::PathBuf) -> Inside {
+        Inside {
             amux: self.binaries.amux(),
             programs,
             environment: [
@@ -37,9 +59,7 @@ impl Net {
             ]
             .map(|(name, value)| (name.to_owned(), value))
             .to_vec(),
-        };
-        let root = self.root.path().join("p");
-        Ok(Folders::new(root, traits, inside)?)
+        }
     }
 
     /// Has the agents called `name`, which amux starts itself, play `script`.

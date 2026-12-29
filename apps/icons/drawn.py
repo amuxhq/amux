@@ -172,6 +172,8 @@ def cube(r, tip, half, top, shoulder, middle=12.1):
     return rot(hull, tip), rot(edges, tip)
 
 
+KEYHOLE = "M12 12.6V16"
+
 CUBE, CUBE_EDGES = cube(4, 0, 8.25, 9.3, 4.7)
 
 ICONS = {
@@ -204,6 +206,16 @@ ICONS = {
     "usage": {
         "outline": [("s", BARS)],
         "solid": [("sf", BARS)],
+    },
+    # A lock's face and not a key: a key stands for one secret, and this for
+    # where they are kept.
+    "secrets": {
+        "outline": [("s", rrect(3.75, 3.75, 16.5, 16.5, 5)), ("s", circle(12, 10.4, 1.9)), ("s", KEYHOLE)],
+        "solid": [
+            ("sf", rrect(3.75, 3.75, 16.5, 16.5, 5)),
+            ("kf", circle(12, 10.4, 2.2)),
+            ("k", KEYHOLE, 2.3),
+        ],
     },
     "settings": {
         "outline": [

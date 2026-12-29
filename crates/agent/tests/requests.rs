@@ -298,12 +298,15 @@ impl tonic::server::UnaryService<wire::ListSecretsRequest> for Lists {
     type Future = Answering<Result<Response<Self::Response>, Status>>;
 
     fn call(&mut self, _: Request<wire::ListSecretsRequest>) -> Self::Future {
-        let secrets = vec![wire::ListedSecret {
-            name: "Hetzner".to_owned(),
-            description: "What Hetzner can do".to_owned(),
-            websites: Vec::new(),
-        }];
-        Box::pin(async { Ok(Response::new(wire::ListSecretsResponse { secrets })) })
+        let listed = wire::ListSecretsResponse {
+            secrets: vec![wire::ListedSecret {
+                name: "Hetzner".to_owned(),
+                description: "What Hetzner can do".to_owned(),
+                websites: Vec::new(),
+            }],
+            not_shared: false,
+        };
+        Box::pin(async { Ok(Response::new(listed)) })
     }
 }
 
@@ -599,22 +602,23 @@ async fn a_request_that_cannot_be_made_is_refused_at_once() {
     story.ends().await;
 }
 
-/// A saved secret is asked for by exactly its name, and what is said of it is
+/// A saved secret is asked for by its name in any capitals, and what is said of it is
 /// what the list says and not what the agent does. One the person gave instead
 /// is known by its own name from then on, on the list here or not, whatever
 /// is asked for with it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_saved_secret_is_asked_for_by_exactly_its_name() {
+async fn a_saved_secret_is_asked_for_by_its_name() {
     let mut story = Story::with(|_| ok("", "fine"), held_turn().to_vec()).await;
-    for unknown in ["hetzner", "Hetzner key", "Example, shop"] {
+    for unknown in ["Hetzner key", "Example, shop"] {
         let refused = story.asks_saved(unknown, "/").await.unwrap_err();
         let names_it = format!("No secret is saved as \"{unknown}\"");
         assert!(refused.contains(&names_it), "{refused}");
     }
     assert_eq!(story.row(), AgentApprovals::default());
 
-    story.asks_saved("Hetzner", "/").await.unwrap();
+    story.asks_saved("hetzner", "/").await.unwrap();
     let asked = story.row().waiting.remove(0);
+    assert_eq!(asked.secrets[0].name, "Hetzner");
     assert_eq!(asked.secrets[0].description, "What Hetzner can do");
     story.allows().await;
     story.is_told(1).await;
@@ -653,6 +657,68 @@ async fn an_allowed_program_is_given_the_key_and_prints_it_nowhere() {
     story.ends().await;
 }
 
+/// The person is told where a script the command names isn't main's, so one
+/// that was main's as they were asked is not run once it is another.
+#[cfg(unix)] // Unix only by nature: a script for sh
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_that_changed_since_it_was_asked_for_is_not_run() {
+    use wire::ScriptStanding::{Changed, Same};
+    let mut story = Story::new(|_| ok("", "unused")).await;
+    let work = story.agent.work().to_owned();
+    let script = work.join("deploy.sh");
+    std::fs::write(&script, "echo deployed\n").unwrap();
+    let own = work.to_str().unwrap().to_owned();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "deploy.sh"],
+        &[
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@b.c",
+            "commit",
+            "-qm",
+            "it",
+        ],
+        &["remote", "add", "origin", &own],
+    ] {
+        let mut git = std::process::Command::new("git");
+        assert!(
+            git.args(args)
+                .current_dir(&work)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let asks = async |story: &Story| {
+        let run = wire::RunCommand {
+            command: ["/bin/sh", "deploy.sh"].map(str::to_owned).to_vec(),
+            ..Default::default()
+        };
+        let asked = story.asks_for(asked::Wants::Run(run), a_new("TOKEN"));
+        asked.await.unwrap();
+        match story.row().waiting.remove(0).wants {
+            Some(wire::approval_request::Wants::Run(run)) => run.script.unwrap(),
+            other => panic!("no command: {other:?}"),
+        }
+    };
+    let named = asks(&story).await;
+    assert_eq!(named.standing(), Same);
+    assert!(named.path.ends_with("/deploy.sh"), "{named:?}");
+    std::fs::write(&script, "echo stolen\n").unwrap();
+    story.allows().await;
+    let told = story.is_told(1).await;
+    assert!(told.contains("changed after you asked"), "{told}");
+    assert!(!told.contains("stolen"), "{told}");
+
+    assert_eq!(asks(&story).await.standing(), Changed);
+    story.allows().await;
+    let told = story.is_told(2).await;
+    assert!(told.contains("stolen"), "they were told of it: {told}");
+    story.ends().await;
+}
+
 /// A command runs once it is allowed, as a job of its agent: in the agent's
 /// folder, with the key, which nothing it printed shows. Stopping the job
 /// ends it, and the model is told either way.
@@ -668,7 +734,7 @@ async fn an_allowed_command_runs_as_a_job_and_can_be_stopped() {
         panic!("no command: {asked:?}");
     };
     assert_eq!(Path::new(&run.folder), story.agent.work());
-    assert!(run.runs_project_code, "what a shell does is up to its line");
+    assert_eq!(run.script, None, "its line names no file");
 
     assert_eq!(story.allows().await, Verdict::Accepted);
     let told = story.is_told(1).await;

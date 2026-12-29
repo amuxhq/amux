@@ -33,6 +33,7 @@ mod notebook;
 mod program;
 mod provider;
 mod requests;
+pub mod script;
 pub mod sign_in;
 mod tools;
 

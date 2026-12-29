@@ -5,10 +5,10 @@
 use app_core::devices::ReplaceView;
 use app_core::new_agent::{Need, NeedState, NeedsCard};
 use app_core::sandboxes::{
-    CanRun, FileTick, ProviderGroup, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
-    SandboxesAct, SandboxesPage, SizeChoice,
+    CanRun, FileTick, ProviderGroup, RepositoryRow, SandboxSheet, SandboxesAct, SandboxesPage,
+    SizeChoice,
 };
-use app_core::{Act, ByteKey, FieldId, Offer};
+use app_core::{Act, Button, ByteKey, FieldId, Notice, Offer};
 use app_term::{Needs, TermIntent};
 use ratatui::style::{Modifier, Style};
 
@@ -20,12 +20,12 @@ use crate::theme::Theme;
 const UNDER: usize = MARGIN + 2;
 
 /// A button's words as a row's action, which the footer says in lower case.
-pub(super) fn verb(button: &SandboxButton) -> String {
+pub(super) fn verb(button: &Button) -> String {
     button.label.to_lowercase()
 }
 
 /// The buttons of one thing, on as many lines as they need.
-pub(super) fn buttons<'a>(doc: &mut Doc, all: impl IntoIterator<Item = &'a SandboxButton>) {
+pub(super) fn buttons<'a>(doc: &mut Doc, all: impl IntoIterator<Item = &'a Button>) {
     let theme = doc.theme;
     let mut begun = false;
     for one in all {
@@ -55,11 +55,12 @@ fn press(doc: &mut Doc, words: &str, act: &Offer) {
     }
 }
 
-pub(super) fn notice(doc: &mut Doc, it: &SandboxNotice, indent: usize) {
+pub(super) fn notice(doc: &mut Doc, it: &Notice, indent: usize) {
     let theme = doc.theme;
-    let ink = match it.waits {
-        true => theme.muted(),
-        false => theme.warning(),
+    let ink = match it {
+        Notice { waits: true, .. } => theme.muted(),
+        Notice { asks: true, .. } => theme.text(),
+        _ => theme.warning(),
     };
     let it = it.dated(crate::chat::feed::clock);
     doc.para(&it.title, indent, ink);
@@ -191,9 +192,8 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
         doc.blank().para(about, MARGIN, theme.muted());
     }
     for one in &page.yours {
-        doc.blank().para(&one.title, MARGIN, theme.warning());
-        doc.para(&one.detail, MARGIN, theme.muted());
-        buttons(doc, [&one.yes, &one.no]);
+        doc.blank();
+        notice(doc, one, MARGIN);
     }
     let rows = page.providers.iter().flat_map(|group| &group.rows);
     let names = rows

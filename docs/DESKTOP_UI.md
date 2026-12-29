@@ -471,6 +471,10 @@ parts drag it.
 it. A ring that emptied as the account nearest its limit ran out was tried and
 dropped, as was one ring for each provider: what is left is a glance away.
 
+**Secrets is a page beside Usage, with a keyhole.** It is a place people go to by
+itself, and not a setting of one device. The keyhole is where keys are kept; a
+key stands for one of them.
+
 **Where an agent runs is a menu, not a switch.** The shelf over a new message
 reads as one line: the folder or repository, where in it (this folder, a new
 worktree, a new sandbox on a computer or a provider), and what it starts from. Where they do not all fit the

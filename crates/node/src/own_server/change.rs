@@ -51,13 +51,8 @@ impl ProfileRuntime {
 
     pub(crate) async fn change_server(&self, to: Amounts) -> Result<(), wire::Error> {
         let (places, state, mut root) = self.held_here().await?;
-        let had = state.amounts.disk_gb;
-        if let Some(why) = to.refused(&places.look(), had) {
+        if let Some(why) = to.refused(&places.look(), state.amounts.disk_gb) {
             return Err(wire_error(ErrorCode::InvalidArgument, &why));
-        }
-        if to.disk_gb < had {
-            let why = "The disk sandboxes have can only be made larger.";
-            return Err(wire_error(ErrorCode::InvalidArgument, why));
         }
         let limits = Some(MachineLimits {
             memory_mib: u64::from(to.memory_gb) << 10,

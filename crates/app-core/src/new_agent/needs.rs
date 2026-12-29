@@ -2,6 +2,7 @@
 //! to run, the agent's sign-in, one to its repository, and for a repository's
 //! first the files Git does not have.
 
+use sandbox_core::device::Trouble;
 use wire::Platform;
 
 use super::place::RunsIn;
@@ -9,10 +10,8 @@ use super::view::act;
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
-use crate::sandboxes::{
-    AddsFile, FileTick, Known, ProviderRow, SandboxButton, Sandboxes, SandboxesAct, words,
-};
-use crate::{Act, Offer};
+use crate::sandboxes::{AddsFile, FileTick, Known, ProviderRow, Sandboxes, SandboxesAct, words};
+use crate::{Act, Button, Offer};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NeedsCard {
@@ -29,7 +28,7 @@ pub struct Need {
     pub state: NeedState,
     /// The line is about something that went wrong.
     pub failed: bool,
-    pub button: Option<SandboxButton>,
+    pub button: Option<Button>,
     /// The files there are to choose among, while they are.
     pub files: Option<NeedsFiles>,
     /// Shows those again.
@@ -90,7 +89,7 @@ impl Need {
         }
     }
 
-    fn opens(mut self, button: SandboxButton) -> Self {
+    fn opens(mut self, button: Button) -> Self {
         self.state = NeedState::Open;
         self.button = Some(button);
         self
@@ -197,7 +196,10 @@ impl NewAgent {
         let of = at.computer.map_or(NeedOf::Cloud, NeedOf::Computer);
         // What is wrong with an account is said over this, with what to do.
         let held = known.provider(&at.provider.0);
-        let works = held.is_some_and(|held| !words::needs_them(held.trouble()));
+        let works = held.is_some_and(|held| {
+            let trouble = words::known(held.trouble());
+            !trouble.is_some_and(Trouble::only_the_person_can_fix_it)
+        });
         let ProviderRow {
             name,
             line,

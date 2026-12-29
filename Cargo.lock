@@ -392,6 +392,7 @@ dependencies = [
  "jiff",
  "proptest",
  "prost",
+ "sandbox-core",
  "serde",
  "serde_json",
  "sha2",
@@ -586,12 +587,6 @@ dependencies = [
  "windows-sys 0.59.0",
  "x11rb",
 ]
-
-[[package]]
-name = "arrayvec"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "ascii"
@@ -851,19 +846,6 @@ dependencies = [
  "radium",
  "tap",
  "wyz",
-]
-
-[[package]]
-name = "blake3"
-version = "1.8.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d9e454fc11f76977dc803893aff6304ed33d6a26efae8696573bea74baa27ae"
-dependencies = [
- "arrayvec",
- "cc",
- "cfg-if",
- "constant_time_eq",
- "cpufeatures",
 ]
 
 [[package]]
@@ -1228,12 +1210,6 @@ name = "const-oid"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
-
-[[package]]
-name = "constant_time_eq"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
 name = "convert_case"
@@ -2073,6 +2049,7 @@ dependencies = [
  "objc2-local-authentication",
  "objc2-security",
  "tokio",
+ "wire",
  "zeroize",
 ]
 
@@ -3345,6 +3322,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "sandbox-core",
+ "sandbox-fakes",
  "sandbox-guest",
  "sandbox-providers",
  "secret-core",
@@ -3375,7 +3353,6 @@ dependencies = [
  "vm-core",
  "windows-sys 0.61.2",
  "wire",
- "wt",
  "zstd",
 ]
 
@@ -5186,14 +5163,18 @@ dependencies = [
 name = "sandbox-fakes"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "base64 0.22.1",
+ "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",
  "jiff",
+ "provider-fakes",
  "sandbox-core",
  "sandbox-providers",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -5201,6 +5182,9 @@ dependencies = [
  "tokio",
  "tonic",
  "tower",
+ "vm-core",
+ "vmd",
+ "wire",
 ]
 
 [[package]]
@@ -7351,6 +7335,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workspace-core"
 version = "0.1.0"
 dependencies = [
+ "glob",
  "serde",
 ]
 
@@ -7359,20 +7344,6 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
-
-[[package]]
-name = "wt"
-version = "0.6.3"
-source = "git+https://github.com/jordanwebster/wt?tag=v0.6.3#14d79e36e777107625af6365d425efd814ba4e55"
-dependencies = [
- "blake3",
- "clap",
- "libc",
- "serde",
- "serde_json",
- "thiserror 2.0.20",
- "toml",
-]
 
 [[package]]
 name = "wyz"

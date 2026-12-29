@@ -158,10 +158,12 @@ fn wants(said: &Said, provider: &str) -> String {
             repository,
             changes: true,
         } => format!("Wants to change {repository}’s setup"),
+        Said::KeyWanted { key, new: true, .. } => format!("Needs {}", wire::one_key(key)),
         Said::KeyWanted {
             key,
             changes,
             command,
+            ..
         } => match (&**changes, first_line(command)) {
             ("", "") => format!("Wants to use your {key}"),
             ("", command) => format!("Wants to run {command} with your {key}"),

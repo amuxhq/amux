@@ -95,7 +95,7 @@ fn a_command_that_takes_a_key_is_read_before_it_is_answered() {
     let (mut seen, agent) = runs_a_script(true);
     let top = seen.text();
     assert!(top.contains("Run a command with"), "{top}");
-    assert!(top.contains("npm run deploy"), "{top}");
+    assert!(top.contains("./scripts/deploy.sh"), "{top}");
     assert!(top.contains("read on"), "{top}");
     let mut presses = 0;
     while seen.shows("read on") {
@@ -105,11 +105,12 @@ fn a_command_that_takes_a_key_is_read_before_it_is_answered() {
     }
     assert!(waits(&seen, &agent), "reading on answered it");
     assert!(presses > 0 && !seen.shows("Run a command with"));
-    for _ in 0..presses {
+    // What there is to press, as the script to read, is gone to on the way.
+    for _ in 0..=presses {
         seen.code(KeyCode::Up);
     }
     assert!(seen.shows("Run a command with"), "{}", seen.text());
-    for _ in 0..presses {
+    for _ in 0..=presses {
         seen.code(KeyCode::Down);
     }
     assert!(!seen.shows("read on"), "{}", seen.text());

@@ -8,6 +8,7 @@ use app_core::devices::ReplaceView;
 use app_core::fleet::{AgentQuestion, FleetAct, NotDone, SandboxGoes};
 use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::sandboxes::SandboxSheet;
+use app_core::secrets::{SecretSheet, SecretsPage};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered, Why};
 use app_desk::{DeskScreen, Window};
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
@@ -61,6 +62,11 @@ pub fn is_covered(desk: &DeskScreen, which: Window, mac: bool) -> bool {
     }
 }
 
+fn of_secrets(desk: &DeskScreen) -> Option<(&SecretsPage, &SecretSheet)> {
+    let page = desk.pages.secrets.as_ref()?;
+    Some((page, page.sheet.as_ref()?))
+}
+
 fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
     let question = desk
         .pages
@@ -69,6 +75,10 @@ fn asks(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     Some(match question {
         Some(question) => asked(desk, question),
+        None if let Some((page, sheet)) = of_secrets(desk) => (
+            &sheet.put_away.act,
+            crate::secrets::asks(page, sheet, desk.pages.keys.as_ref()),
+        ),
         None => match of_devices(desk, mac).or_else(|| of_usage(desk)) {
             Some(asked) => asked,
             None => match told(desk) {
@@ -124,11 +134,12 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
         AgentQuestion::Delete {
             card,
             warning,
+            copies,
             sandbox,
             delete,
             cancel,
         } => {
-            let goes = (warning.as_ref(), sandbox.as_ref());
+            let goes = (warning.as_ref(), copies.as_ref(), sandbox.as_ref());
             (cancel, deletes(card, goes, [cancel, delete]))
         }
     }
@@ -234,7 +245,11 @@ pub fn asks_name(
 
 fn deletes(
     card: &FleetCard,
-    (warning, sandbox): (Option<&DeleteWarning>, Option<&SandboxGoes>),
+    (warning, copies, sandbox): (
+        Option<&DeleteWarning>,
+        Option<&String>,
+        Option<&SandboxGoes>,
+    ),
     [cancel, delete]: [&Offered; 2],
 ) -> El<Do> {
     let title = format!("Delete “{}”?", fleet::name(card));
@@ -270,6 +285,9 @@ fn deletes(
     let said = column([
         words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
         rich(spans),
+        maybe(copies, |copies| {
+            words(span(copies.clone(), BODY, SECONDARY))
+        }),
         column(
             sandbox
                 .into_iter()

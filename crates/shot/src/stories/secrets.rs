@@ -1,5 +1,4 @@
-//! The keys and passwords agents may ask for, on their page, which is reached
-//! from the settings.
+//! The keys and passwords agents may ask for, on their page.
 
 use app_world::{Secrets, World};
 use crossterm::event::KeyCode;
@@ -42,6 +41,19 @@ pub fn removed(theme: Theme) -> Shown {
 
 pub fn no_vault(theme: Theme) -> Shown {
     kept(theme, |at, _| at.of(Vec::new(), &[])).into()
+}
+
+/// Nobody has said yet whose the Linux computer beside this one is.
+pub fn is_it_yours(theme: Theme) -> Shown {
+    let mut w = World::new(1);
+    let (here, atlas) = (w.machine("studio"), w.machine("atlas"));
+    w.pair(here, atlas);
+    here.secrets(|at| at.in_use(&[here.as_opener()]));
+    here.sandboxes(|at| at.on = true);
+    w.nobody_said_whose(here, atlas);
+    let mut seen = term(w, here, theme);
+    seen.draw();
+    seen.into()
 }
 
 fn adding(theme: Theme) -> Seen {

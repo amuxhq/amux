@@ -173,7 +173,15 @@ async fn preview_delete_of(
         Some(facts) => (facts.branch, facts.own_commits, facts.uncommitted),
         None => (None, None, git_facts::ChangeTotals::default()),
     };
+    let changed_copies = match removes_workspace && folder.is_dir() {
+        true => {
+            let folder = folder.to_owned();
+            os::task::aside(move || crate::workspaces::needs::changed(&folder)).await
+        }
+        false => Ok(Vec::new()),
+    };
     Ok(PreviewDeleteResponse {
+        changed_copies: changed_copies.unwrap_or_default(),
         removes_workspace,
         branch,
         own_commits,

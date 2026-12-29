@@ -1453,11 +1453,7 @@ impl CoreThread {
                     outcome: daemon_core::RelayOutcome::Lost("the edge is not up".to_owned()),
                 }),
             },
-            Output::SpawnAgent {
-                dir,
-                spec,
-                workspace,
-            } => runtime.spawn_process(dir, *spec, workspace),
+            Output::SpawnAgent { dir, spec } => runtime.spawn_process(dir, *spec),
             Output::DialAgent { agent } => runtime.dial_agent(uuid::Uuid::from_bytes(agent.0)),
             Output::WriteControl { agent, frame } => {
                 let id = uuid::Uuid::from_bytes(agent.0);
@@ -1506,14 +1502,8 @@ impl CoreThread {
         }
     }
 
-    /// Does what the core left to the shell.
-    /// Carries out a workspace job. A claim is taken here, between the
-    /// core's outputs, so a stop asked for after it cannot begin under it;
-    /// only one waiting for a stop hook that runs finishes on a thread. A
-    /// release is done here too. Everything else blocks on git, wt's locks
-    /// or a hook, and runs on a thread of its own, which no runtime waits
-    /// for as it shuts down: a stop waiting for its holders may wait as
-    /// long as an agent works.
+    /// Carries out a workspace job. It blocks on git and the disk, so it runs
+    /// on a thread of its own, which no runtime waits for as it shuts down.
     fn workspace_job(
         &mut self,
         runtime: &Arc<ProfileRuntime>,
@@ -1527,22 +1517,6 @@ impl CoreThread {
             result: JobResult::Workspace(done),
         };
         let job = match job {
-            WorkspaceJob::ReleaseClaim { workspace } => return backends.release(&workspace),
-            WorkspaceJob::TakeClaim { workspace } => match backends.try_claim(&workspace) {
-                Ok(true) => {
-                    let result = Ok(());
-                    return self
-                        .again
-                        .push_back(done(WorkspaceDone::Claimed { workspace, result }));
-                }
-                Err(error) => {
-                    let result = Err(error);
-                    return self
-                        .again
-                        .push_back(done(WorkspaceDone::Claimed { workspace, result }));
-                }
-                Ok(false) => WorkspaceJob::TakeClaim { workspace },
-            },
             // Terminals outlive the daemon: one may be open there that
             // nothing has asked this daemon for yet.
             WorkspaceJob::Clear { workspace } if runtime.terminals().any_under(&workspace.id) => {
@@ -1586,6 +1560,7 @@ impl CoreThread {
         }
     }
 
+    /// Does what the core left to the shell.
     fn shell_work(&mut self, runtime: &Arc<ProfileRuntime>, work: ShellWork) {
         match work {
             ShellWork::Wrote => runtime.wrote(),
@@ -1635,16 +1610,13 @@ impl CoreThread {
 
 /// Whether a job is the daemon's own work in progress, which a restart to
 /// apply an experiment switch waits for: cut off, a workspace being made
-/// ends its agent as could not start, a hook stops halfway, a resume or a
-/// delete is left for the next daemon to find half done. A release of a
-/// workspace claim is done at once and never answered, so it holds nothing.
+/// ends its agent as could not start, a resume or a
+/// delete is left for the next daemon to find half done.
 /// The rest (checkpoints, blobs, pushes, credentials, comparisons, kills,
 /// reviews' reads of their trees) are quick or done again by the next
 /// daemon.
 fn holds_a_restart(op: &Job) -> bool {
-    use daemon_core::workspaces::WorkspaceJob;
     match op {
-        Job::Workspace(WorkspaceJob::ReleaseClaim { .. }) => false,
         Job::Workspace(_)
         | Job::NextSpec { .. }
         | Job::AwaitUnlocked { .. }

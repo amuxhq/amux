@@ -1,12 +1,12 @@
 //! What a chat's agent waits to be allowed, and which saved secrets there are.
 
 use wire::approval_request::Wants;
-use wire::shared_secret::About;
 use wire::{ApprovalRequest, RequestEffect, RunCommand, SavedSecret, UseWebsite, WantedSecret};
 
+use super::words;
 use crate::AgentKey;
 use crate::kit::{ChatId, Have, ProfileId, Told};
-use crate::secrets::once::{about, opened_by};
+use crate::secrets::once::{About, about, opened_by};
 use crate::secrets::opens_here;
 
 /// What one card asks: every request that waits for one site with the same
@@ -46,8 +46,8 @@ pub(crate) struct Slot<'a> {
     pub wanted: &'a WantedSecret,
     /// Every saved one that this device opens.
     pub here: Vec<Saved<'a>>,
-    /// How many of those, which come first, are of exactly the name that is
-    /// asked for. None where a new one is.
+    /// How many of those, which come first, are of the name that is asked
+    /// for. None where a new one is.
     pub named: usize,
     /// Those of the name that only another device opens.
     pub elsewhere: Vec<Saved<'a>>,
@@ -138,6 +138,47 @@ pub(crate) fn all_typed(profile: &ProfileId, told: &Told) -> Vec<ChatId> {
     all.into_iter().map(place).collect()
 }
 
+/// A command in a terminal that waits for a key, for a person who sees nothing
+/// of amux.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedNotice {
+    /// What stands for it, in the profile it asks.
+    pub place: ChatId,
+    pub title: String,
+    /// What it runs, with the profile where that isn't the one in front.
+    pub line: String,
+}
+
+/// Those of one profile, oldest first; none before its devices are known.
+pub(crate) fn typed_notices(
+    profile: &ProfileId,
+    other_profile: Option<&str>,
+    told: &Told,
+) -> Option<Vec<TypedNotice>> {
+    told.fleet(profile).newest()?;
+    let notice = |place: ChatId| {
+        let (device, request) = typed(&place, told)?;
+        let mut names: Vec<String> = Vec::new();
+        for one in &request.secrets {
+            if !names.contains(&one.name) {
+                names.push(one.name.clone());
+            }
+        }
+        let title = words::typed_needs(&device, &names);
+        let command = match request.wants.as_ref()? {
+            Wants::Run(run) => words::command(run),
+            Wants::Website(_) => return None,
+        };
+        let line = match other_profile {
+            Some(profile) => format!("{command} · {profile}"),
+            None => command,
+        };
+        Some(TypedNotice { place, title, line })
+    };
+    let all = all_typed(profile, told).into_iter();
+    Some(all.filter_map(notice).collect())
+}
+
 /// The request that `place` stands for, with the name of its device; none for
 /// a chat.
 pub(crate) fn typed<'a>(place: &ChatId, told: &'a Told) -> Option<(String, &'a ApprovalRequest)> {
@@ -151,13 +192,14 @@ pub(crate) fn typed<'a>(place: &ChatId, told: &'a Told) -> Option<(String, &'a A
 /// Whether they ask for one secret: the saved one of a name, or a new one that
 /// is called the same.
 pub(crate) fn alike(one: &WantedSecret, other: &WantedSecret) -> bool {
-    one.name == other.name && one.new.is_some() == other.new.is_some()
+    one.name.eq_ignore_ascii_case(&other.name) && one.new.is_some() == other.new.is_some()
 }
 
 /// Which secrets it takes, whatever order it has them in.
-fn which(request: &ApprovalRequest) -> Vec<(&str, bool)> {
+fn which(request: &ApprovalRequest) -> Vec<(String, bool)> {
     let each = request.secrets.iter();
-    let mut which: Vec<_> = each.map(|one| (&*one.name, one.new.is_some())).collect();
+    let each = each.map(|one| (one.name.to_ascii_lowercase(), one.new.is_some()));
+    let mut which: Vec<_> = each.collect();
     which.sort_unstable();
     which.dedup();
     which
@@ -215,7 +257,9 @@ impl<'a> Asked<'a> {
                 .filter(|one| !one.about.name.is_empty())
                 .collect();
             all.sort_by_cached_key(|one| one.about.name.to_lowercase());
-            let named = |one: &Saved<'_>| wanted.new.is_none() && one.about.name == wanted.name;
+            let named = |one: &Saved<'_>| {
+                wanted.new.is_none() && one.about.name.eq_ignore_ascii_case(&wanted.name)
+            };
             let opens = |one: &Saved<'_>| guards && opens_here(&chat.profile, &one.held.id, told);
             let (mut here, others): (Vec<_>, Vec<_>) = all.into_iter().partition(opens);
             here.sort_by_key(|one| !named(one));
@@ -351,12 +395,13 @@ mod tests {
             request(2, "https://api.hetzner.cloud:8443/a", "Hetzner"),
             request(3, "https://api.hetzner.cloud/b", "Hetzner"),
             request(4, "https://api.hetzner.cloud/b", "hetzner"),
+            request(6, "https://api.hetzner.cloud/b", "Sentry"),
             as_new,
         ];
         let ids = |card: Vec<&ApprovalRequest>| -> Vec<u8> {
             card.iter().map(|one| one.request_id[0]).collect()
         };
         let cards: Vec<_> = cards(&waiting).into_iter().map(ids).collect();
-        assert_eq!(cards, [vec![1, 3], vec![2], vec![4], vec![5]]);
+        assert_eq!(cards, [vec![1, 3, 4], vec![2], vec![6], vec![5]]);
     }
 }

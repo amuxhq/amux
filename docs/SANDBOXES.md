@@ -451,10 +451,9 @@ for before.
 
 ### What a machine starts as
 
-`sandbox/image.txt` names the image Sprites and E2B start from. While that is
-empty they start from plain Ubuntu and run `sandbox/install.sh`, which the
-image is made with: a Sprite as the first thing is run on it, in about two
-minutes, and E2B once for each size, in about a minute and a half.
+`sandbox/image.txt` names the image Sprites and E2B start from, made by
+`sandbox/install.sh`. E2B makes a template from it, once for each
+size.
 
 ### Adding one
 

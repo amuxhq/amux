@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use crate::SandboxProvider;
-use crate::base::{self, INSTALL, WITH_INPUT};
+use crate::base::{self, WITH_INPUT};
 use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, ms};
 
 const WHO: &str = "E2B";
@@ -203,10 +203,7 @@ impl E2b {
 /// The base it is built from and what is done to that.
 fn contents() -> Value {
     let run = |script: &str| json!({"type": "RUN", "args": [script, "root"]});
-    match base::image() {
-        Some(image) => json!({"fromImage": image, "steps": [run(RESOLVES)]}),
-        None => json!({"fromImage": "ubuntu:24.04", "steps": [run(INSTALL), run(RESOLVES)]}),
-    }
+    json!({"fromImage": base::image(), "steps": [run(RESOLVES)]})
 }
 
 /// Named by what is in it, so that a newer amux builds a newer one and an

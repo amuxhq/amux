@@ -276,6 +276,10 @@ fn instructions_and_skills(screens: &Screens) {
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.does(SandboxesAct::OpenPersonal);
     at.show(screens, "sandboxes.personal");
+    let told = FieldId::SandboxInstructions(at.window.profile());
+    at.window.app.type_into(&told, "\nAnswer in English.");
+    at.show(screens, "sandboxes.personal-changed");
+    at.does(SandboxesAct::UndoInstructions);
     at.does(SandboxesAct::FindPersonal);
     at.show(screens, "sandboxes.import");
 }

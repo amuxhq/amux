@@ -534,6 +534,12 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.personal-changed",
+      "shows": "The same with the instructions changed where they stand, not kept yet.",
+      "clients": ["desktop"],
+      "why": "The others open the text to change it."
+    },
+    {
       "name": "sandboxes.import",
       "shows": "Copying those from the computer in hand: which of two texts, and a skill that is too large.",
       "clients": ["terminal", "desktop"],

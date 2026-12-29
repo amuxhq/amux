@@ -342,8 +342,9 @@ What you tell every agent, such as "keep answers short" or "never force-push",
 can reach the ones in sandboxes too. On **Sandboxes**, choose **Edit** beside
 **Your instructions and skills**.
 
-- **Instructions** are one text for every agent, whichever kind it is. Write it
-  there, on any device.
+- **Instructions** are one text for every agent, whichever kind it is. In the
+  desktop app, click into the text and write; **Save** and **Cancel** appear
+  under it. On your phone and in the terminal, choose **Edit** first.
 - **Skills** come with their scripts, and any agent in a sandbox can use them.
   Edit what one says, or remove it.
 

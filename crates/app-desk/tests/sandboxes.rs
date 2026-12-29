@@ -1958,6 +1958,30 @@ impl Desk {
         let page = self.page().personal_page.clone();
         page.expect("it is open")
     }
+
+    /// What the page has the person's instructions as, and what may be done
+    /// about how they changed them.
+    fn told(&mut self) -> (String, Vec<String>) {
+        let page = self.personal();
+        let does = page.changed.into_iter().map(|it| it.label);
+        (
+            page.instructions.unwrap().words.text.clone(),
+            does.collect(),
+        )
+    }
+
+    fn tells(&mut self, text: &str) {
+        let field = FieldId::SandboxInstructions(self.profile());
+        self.app.write_over(&field, text);
+    }
+
+    fn told_anew(&mut self, text: &str) {
+        self.says(|at| {
+            at.texts[0].1 = text.into();
+            let personal = at.said.personal.as_mut();
+            personal.expect("it is there").changed_at_ms += 1;
+        });
+    }
 }
 
 #[test]
@@ -2024,7 +2048,7 @@ fn instructions_and_skills_have_a_page_of_their_own() {
     assert_eq!(row.line, "AGENTS.md and 3 skills");
     desk.press(&row.edit.act);
     let page = desk.personal();
-    assert_eq!(page.instructions.as_deref(), Some(shown::TOLD));
+    assert_eq!(desk.told().0, shown::TOLD);
     let release = &page.skills[1];
     assert_eq!(
         (&*release.name, &*release.line),
@@ -2051,17 +2075,49 @@ fn instructions_and_skills_have_a_page_of_their_own() {
     assert_eq!(gone, Some(wire::shared_file_name::Name::Skill(all_of_it)));
 
     // Changed on another device, it is read again.
-    desk.says(|at| {
-        at.texts[0].1 = "Be brief.".into();
-        at.said
-            .personal
-            .as_mut()
-            .expect("it is there")
-            .changed_at_ms += 1;
-    });
-    assert_eq!(desk.personal().instructions.as_deref(), Some("Be brief."));
+    desk.told_anew("Be brief.");
+    assert_eq!(desk.told().0, "Be brief.");
     desk.press(&page.back.act);
     assert_eq!(desk.page().personal_page, None);
+}
+
+#[test]
+fn instructions_are_changed_where_they_stand() {
+    let mut desk = desk();
+    desk.says(|at| at.told());
+    let open = desk.page().personal.edit.clone();
+    desk.press(&open.act);
+    let both = || vec!["Save".to_owned(), "Cancel".to_owned()];
+    assert_eq!(desk.told(), (shown::TOLD.to_owned(), vec![]));
+    desk.tells("Never force-push.");
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), both()));
+    let cancel = desk.personal().changed.pop().unwrap();
+    desk.press(&cancel.act);
+    assert_eq!(desk.told(), (shown::TOLD.to_owned(), vec![]));
+
+    // Neither a change from another device nor a look at another page goes
+    // over what is being written.
+    desk.tells("Never force-push.");
+    desk.told_anew("Be brief.");
+    let back = desk.personal().back;
+    desk.press(&back.act);
+    desk.press(&open.act);
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), both()));
+
+    desk.says(|at| at.refuses = Some("It is larger than 64 KB.".into()));
+    let save = desk.personal().changed.remove(0);
+    desk.press(&save.act);
+    let problem = desk.personal().problem.expect("it is said");
+    assert!(problem.contains("64 KB"));
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), both()));
+
+    desk.says(|at| at.refuses = None);
+    desk.press(&save.act);
+    let Some(Request::SaveSharedFile(saved)) = desk.asked().pop() else {
+        panic!("it is kept");
+    };
+    assert_eq!(saved.contents, b"Never force-push.");
+    assert_eq!(desk.told(), ("Never force-push.".to_owned(), vec![]));
 }
 
 #[test]

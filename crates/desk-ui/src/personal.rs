@@ -5,13 +5,11 @@ use app_core::kit::{Edit, KeysTarget};
 use app_core::sandboxes::{PersonalPage, PersonalRow, SandboxesAct, SheetText, SkillRow, keys};
 use app_core::{Act, ByteKey, FieldId};
 use app_desk::DeskScreen;
-use gui::code::code;
-use gui::el::{El, Item, column, layers, mark, maybe, row, scroll, space, words};
+use gui::el::{El, Item, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::span;
-use gui::window::accesskit::Role;
 
 use crate::controls::{Controls, Tone, field_frame, small_button, typed_in};
-use crate::fields::lines_field;
+use crate::fields::{lines_field, refused};
 use crate::forms::{group, heading, two_lines, wide_page};
 use crate::sandboxes::{listed, more_for};
 use crate::theme::*;
@@ -22,8 +20,9 @@ use crate::{Do, icons};
 const TILE: f32 = 28.0;
 /// The widest a line of the instructions is read at.
 const WIDEST: f32 = 680.0;
-/// The tallest the instructions are before they scroll.
-const TALLEST: f32 = 320.0;
+/// The fewest lines the instructions have room for, and the most they have
+/// before they scroll.
+const LINES: (usize, usize) = (3, 18);
 
 /// The line that stands for all of it among what every sandbox has.
 pub fn personal_row(it: &PersonalRow) -> El<Do> {
@@ -35,7 +34,7 @@ pub fn personal_row(it: &PersonalRow) -> El<Do> {
     )
 }
 
-pub fn personal_page(it: &PersonalPage) -> El<Do> {
+pub fn personal_page(desk: &DeskScreen, it: &PersonalPage) -> El<Do> {
     let back = row([
         mark(icons::CHEVRON_LEFT, 12.0, SECONDARY).stiff(),
         words(span(it.back.label.clone(), BODY, SECONDARY)).lines(1),
@@ -67,24 +66,33 @@ pub fn personal_page(it: &PersonalPage) -> El<Do> {
     ])
     .pad_xy(2.0, 0.0);
     let told = maybe(it.instructions.as_ref(), |told| {
-        let said = match told.trim_end() {
-            "" => words(span(it.no_instructions.clone(), BODY, TERTIARY)),
-            told => code(told.to_owned(), CODE, TEXT)
-                .leading(4.0)
-                .wraps()
-                .el("told"),
+        let Some(agents) = &desk.pages.agents else {
+            return nothing();
         };
-        let said = scroll("told", column([said]).pad_xy(14.0, 12.0));
-        layers([said.fades(CARD).most_height(TALLEST)])
+        let profile = agents.profile.clone();
+        let at = KeysTarget::Field(FieldId::SandboxInstructions(profile.clone()));
+        let typed = move |edit: Edit| {
+            Act::Sandboxes(profile.clone(), SandboxesAct::InstructionsTyped(edit))
+        };
+        let field = lines_field("instructions", told, CODE, typed)
+            .placeholder(it.no_instructions.clone())
+            .lines(LINES.0, LINES.1);
+        let field = typed_in(field.el([]), at, desk.pages.keys.as_ref());
+        let field = field.name(it.instructions_title.clone());
+        layers([layers([field]).pad_xy(14.0, 12.0)])
             .fill(CARD)
             .border(1.0, LINE)
             .round(CARD_CORNER)
             .clip()
-            .lights()
-            .role(Role::Button)
-            .name(format!("{} {}", it.edit.label, it.instructions_title))
-            .press(offer(&it.edit.act))
     });
+    let changed = match &it.changed[..] {
+        [] => nothing(),
+        changed => {
+            let tones = [Tone::Primary, Tone::Quiet];
+            let changed = changed.iter().zip(tones);
+            row(changed.map(|(it, tone)| small_button(&it.label, tone, offer(&it.act)))).gap(8.0)
+        }
+    };
     let skills = match it.skills.is_empty() {
         false => group(&it.skills_title, it.skills.iter().map(skill), &it.foot),
         true => column([group(
@@ -96,7 +104,11 @@ pub fn personal_page(it: &PersonalPage) -> El<Do> {
     let page = wide_page(
         "personal",
         WIDEST,
-        [head, column([title, told]).gap(8.0), skills],
+        [
+            head,
+            column([title, told, refused(it.problem.clone()), changed]).gap(8.0),
+            skills,
+        ],
     );
     column([page]).grow_down().grow()
 }

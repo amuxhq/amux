@@ -47,7 +47,7 @@ pub fn personal(it: &PersonalPage, app: &FromApp) -> El<Do> {
     .name(format!("{} {}", it.edit.label, it.instructions_title))
     .press(offer(&it.edit.act));
     let told = maybe(it.instructions.as_ref(), |told| {
-        let said = match told.trim_end() {
+        let said = match told.words.text.trim_end() {
             "" => quiet(&it.no_instructions),
             told => (code(told.to_owned(), look.small_mono, INK).leading(4.0))
                 .wraps()
@@ -64,6 +64,9 @@ pub fn personal(it: &PersonalPage, app: &FromApp) -> El<Do> {
     let head = row([section(look, &it.instructions_title, None), space(), edit])
         .cross(Align::Middle)
         .pads([0.0, FLOATS_IN, 0.0, 0.0]);
+    let problem = maybe(it.problem.as_ref(), |said| {
+        margin([words(span(said.clone(), look.detail, REMOVED)).selects()])
+    });
     let rows = match it.skills.is_empty() {
         true => vec![column([quiet(&it.no_skills)]).pad_xy(PAD, 14.0)],
         false => it.skills.iter().map(|it| skill(look, it)).collect(),
@@ -78,7 +81,7 @@ pub fn personal(it: &PersonalPage, app: &FromApp) -> El<Do> {
         "personal",
         [
             margin([quiet(&it.about)]),
-            column([head, told]).gap(8.0),
+            column([head, told, problem]).gap(8.0),
             skills.gap(8.0),
         ],
     )

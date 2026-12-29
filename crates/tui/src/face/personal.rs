@@ -28,7 +28,7 @@ pub(super) fn page(doc: &mut Doc, it: &PersonalPage) {
     doc.para(&it.about, MARGIN, theme.muted());
     doc.heading(&it.instructions_title);
     if let Some(told) = &it.instructions {
-        match told.trim_end() {
+        match told.words.text.trim_end() {
             "" => {
                 doc.para(&it.no_instructions, MARGIN, theme.faint());
             }
@@ -38,6 +38,9 @@ pub(super) fn page(doc: &mut Doc, it: &PersonalPage) {
                 }
             }
         }
+    }
+    if let Some(problem) = &it.problem {
+        doc.para(problem, MARGIN, theme.warning());
     }
     doc.blank();
     buttons(doc, [&it.edit].into_iter().chain(&it.import));

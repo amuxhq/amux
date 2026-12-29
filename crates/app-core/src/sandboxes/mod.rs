@@ -124,6 +124,11 @@ pub enum SandboxesAct {
     /// Opens the page about what every agent is told, and their skills.
     OpenPersonal,
     ClosePersonal,
+    /// The instructions, changed where they stand on that page.
+    InstructionsTyped(Edit),
+    SaveInstructions,
+    /// Lets go of what was typed.
+    UndoInstructions,
     /// Looks for what the computer in hand has of them, to copy.
     FindPersonal,
     /// The text to copy, by its place; empty for none.
@@ -198,8 +203,10 @@ impl From<MachineSize> for wire::SandboxSize {
 #[derive(Debug, Default)]
 pub struct Sandboxes {
     sheet: Option<Sheet>,
-    /// The page about what every agent is told, while it is open.
+    /// The page about what every agent is told: while it is open, and for as
+    /// long as something written there is not kept.
     personal: Option<Personal>,
+    personal_open: bool,
     doing: Vec<Doing>,
     trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.

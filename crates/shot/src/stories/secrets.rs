@@ -1,5 +1,4 @@
-//! The keys and passwords agents may ask for, on their page, which is reached
-//! from the settings.
+//! The keys and passwords agents may ask for, on their page.
 
 use app_world::{Secrets, World};
 use crossterm::event::KeyCode;

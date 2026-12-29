@@ -1,4 +1,4 @@
-//! The keys and passwords agents may ask for, in the settings window.
+//! The keys and passwords agents may ask for, on their page.
 
 use app_core::secrets::{SecretLine, SecretsAct, SecretsPage};
 use app_core::{Act, FieldId, Page};
@@ -18,7 +18,7 @@ pub const SCENES: &[Scene] = &[
     none_can_be_added,
 ];
 
-/// The settings of a Mac whose person has an iPhone too, down at the secrets.
+/// Their page, on a Mac whose person has an iPhone too.
 fn kept(change: impl FnOnce(&mut Secrets, &[SecretDevice])) -> Window {
     kept_where(true, change)
 }
@@ -36,7 +36,7 @@ fn kept_where(guards_secrets: bool, change: impl FnOnce(&mut Secrets, &[SecretDe
         ..DeskConfig::default()
     };
     let mut window = Window::at_with(w, mac, config);
-    window.go(DeskIntent::OpenPage(Page::Settings));
+    window.go(DeskIntent::OpenPage(Page::Secrets));
     window
 }
 
@@ -52,7 +52,7 @@ fn types(window: &mut Window, line: SecretLine, text: &str) {
 
 fn page(window: &Window) -> &SecretsPage {
     let page = window.app.screen().pages.secrets.as_ref();
-    page.expect("the settings are open")
+    page.expect("their page is open")
 }
 
 fn there(screens: &Screens) {

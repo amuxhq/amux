@@ -264,6 +264,11 @@ whether to disconnect) takes the whole window: the keys begin in its field, or o
 where the first loses something for good, and a key's letters show as dots. What went wrong with a chat's own sandbox
 stands over its message box, and what is wrong with all of them over the list on home, each reached with Tab.
 
+### Secrets
+
+`v`, or the leader then `v` from a chat, opens the page about secrets where the daemon keeps them, as Settings does: the
+keys and passwords agents may ask for, and which devices open them.
+
 ### Hosts
 
 `h`, or the leader then `h` from a chat, opens the devices window over home: this device, every paired host whatever
@@ -727,6 +732,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | `p` | Pin or unpin an agent with no parent |
 | `h` | Hosts |
 | `w` | Sandboxes, where the daemon runs them |
+| `v` | Secrets, where the daemon keeps them |
 | `u` | Usage |
 | `b` | Report a problem |
 | `,` | Settings |
@@ -849,6 +855,7 @@ clicked.
 | `<leader> n` | A new agent, starting from this chat's agent, folder and host |
 | `<leader> h` | Hosts |
 | `<leader> w` | Sandboxes |
+| `<leader> v` | Secrets |
 | `<leader> u` | Usage |
 | `<leader> b` | Report a problem |
 | `<leader> ,` | Settings |

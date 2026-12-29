@@ -67,6 +67,7 @@ On home:
 | `p` | Pin or unpin the agent |
 | `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline`. **Enter** pairs with one that is ready to pair, or adds a machine you reach with SSH, and `a` shows a QR code for a phone |
 | `w` | [Sandboxes](sandboxes.md): what they run on, your repositories and sign-ins |
+| `v` | [Secrets](secrets.md): the keys and passwords your agents can ask to use |
 | `u` | [Usage](usage.md): what's left of your limits, and what your agents used |
 | `,` | Settings |
 | `b` | Report a problem |

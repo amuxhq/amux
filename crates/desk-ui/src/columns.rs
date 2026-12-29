@@ -78,8 +78,9 @@ impl Columns {
         let tools = desk.frame.tools.as_ref().filter(|tools| tools.open);
         let open = tools.map(|tools| tools.wide);
         let window = around.width as f32 / around.scale;
-        // The page about sandboxes has no list beside it.
-        let on = desk.frame.sidebar.on && desk.frame.rail != Rail::Sandboxes;
+        // These pages have no list beside them.
+        let alone = matches!(desk.frame.rail, Rail::Sandboxes | Rail::Secrets);
+        let on = desk.frame.sidebar.on && !alone;
         let columns = Self::share(window, on, open, widths);
         if columns.fits || !on {
             return columns;

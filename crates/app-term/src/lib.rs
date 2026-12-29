@@ -33,7 +33,7 @@ pub use frame::{
 pub use keys::{Code, Key};
 pub use needs::Needs;
 use place::Place;
-pub use place::{REPORT_KEY, SANDBOXES_KEY, SETTINGS_KEY, USAGE_KEY};
+pub use place::{REPORT_KEY, SANDBOXES_KEY, SECRETS_KEY, SETTINGS_KEY, USAGE_KEY};
 
 /// The terminal client's core.
 pub type TermCore = Core<Term>;

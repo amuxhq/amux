@@ -4,8 +4,11 @@ use wire::{Platform, SecretDevice};
 
 pub(super) const ABOUT: &str = "Save a key or a password here, and an agent can ask to use it. You allow it each time, and \
      the agent never sees it.";
-pub(super) const KEPT: &str =
-    "Agents ask you first and never see the key. All your devices have these, locked.";
+pub(super) const SAVED: &str = "Saved";
+pub(super) const KEPT: &str = "Agents see these names and ask each time. They never see a key. \
+                               Sandboxes have your sign-ins and shared files without asking.";
+pub(super) const CAN_OPEN: &str = "Can Open Them";
+pub(super) const OTHERS_ASK: &str = "Windows PCs and Linux can ask, and one of these allows it.";
 pub(super) const NO_VAULT: &str = "This device can’t lock a secret by itself. Add the first one on a Mac, an iPhone or an Android phone.";
 pub(super) const LOST_TITLE: &str = "Can’t Be Opened";
 pub(super) const LOST: &str = "No device of yours can open these any more. Delete them, and make new keys where each came \
@@ -107,9 +110,20 @@ pub(super) fn not_deleted(name: &str) -> String {
 /// How a device asks its person who they are.
 pub(super) fn opens_with(platform: Platform) -> &'static str {
     match platform {
-        Platform::Ios => "Face ID, Touch ID or passcode",
-        Platform::Macos => "Touch ID or password",
-        Platform::Android => "Fingerprint, face or screen lock",
+        Platform::Ios => "Face ID or your passcode",
+        Platform::Macos => "Touch ID or your password",
+        Platform::Android => "Your fingerprint, face or screen lock",
         _ => "",
+    }
+}
+
+/// The device the person is at.
+pub(super) fn this(platform: Platform) -> &'static str {
+    match platform {
+        Platform::Ios => "This iPhone",
+        Platform::Macos => "This Mac",
+        Platform::Android => "This phone",
+        Platform::Windows => "This PC",
+        _ => "This device",
     }
 }

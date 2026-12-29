@@ -49,7 +49,7 @@ fn kept(profile: &ProfileId) -> String {
     format!("secrets-not-now/{}", id.collect::<String>())
 }
 
-fn own<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a [u8]> {
+pub(super) fn own<'a>(profile: &ProfileId, told: &'a Told) -> Option<&'a [u8]> {
     Some(told.fleet_so_far(profile)?.here()?.host_id())
 }
 

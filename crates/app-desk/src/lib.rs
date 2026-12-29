@@ -584,10 +584,8 @@ impl Place {
             Page::Devices => self.show(Rail::Devices),
             Page::Usage => self.show(Rail::Usage),
             Page::Sandboxes => self.show(Rail::Sandboxes),
-            // A part of the settings.
-            Page::Settings | Page::Secrets => {
-                (self.settings, self.window) = (true, Window::Settings)
-            }
+            Page::Secrets => self.show(Rail::Secrets),
+            Page::Settings => (self.settings, self.window) = (true, Window::Settings),
             // Always in the main window, beside the rest.
             Page::Accounts => self.main = true,
             // Setup takes the window by itself; a computer buys Pro on

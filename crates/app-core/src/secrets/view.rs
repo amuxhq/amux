@@ -14,6 +14,7 @@ pub struct SecretsPage {
     pub loading: bool,
     /// What a secret is, while there is none.
     pub about: Option<String>,
+    pub saved_title: String,
     pub secrets: Vec<SecretRow>,
     /// Said under them.
     pub kept: Option<String>,
@@ -24,8 +25,11 @@ pub struct SecretsPage {
     pub lost: Vec<SecretRow>,
     pub lost_title: String,
     pub lost_about: String,
+    pub opens_title: String,
     /// The devices that can open any, or could be let in to.
     pub opens: Vec<OpensRow>,
+    /// Of those that can't.
+    pub opens_about: String,
     /// What devices the person removed could open, and what to do about it if
     /// somebody else has one. Said last, and quietly: most were only replaced.
     pub removed: Vec<String>,
@@ -37,8 +41,11 @@ pub struct SecretsPage {
 pub struct SecretRow {
     pub secret: ByteKey,
     pub name: String,
-    /// Where it may be sent, and what it says of itself.
+    /// What it says of itself, and that it is for commands where it goes to no
+    /// website. Empty where there is nothing but the websites to say.
     pub line: String,
+    /// The websites it may be sent to.
+    pub websites: String,
     /// What there is to do with it.
     pub does: Vec<Button>,
 }
@@ -50,6 +57,8 @@ pub struct OpensRow {
     pub name: String,
     /// How it asks who its person is, or that it opens none yet.
     pub line: String,
+    /// It opens all that this device does.
+    pub can: bool,
     pub let_in: Option<Button>,
 }
 
@@ -80,6 +89,15 @@ pub struct SheetLine {
     pub note: Option<String>,
 }
 
+impl SecretRow {
+    /// All that is said beside its name, where every word looks the same.
+    pub fn said(&self) -> String {
+        let parts = [&*self.line, &*self.websites].into_iter();
+        let parts = parts.filter(|part| !part.is_empty());
+        parts.collect::<Vec<_>>().join(" · ")
+    }
+}
+
 fn button(profile: &ProfileId, label: &str, act: SecretsAct) -> Button {
     Button {
         label: label.to_owned(),
@@ -93,6 +111,7 @@ impl Secrets {
             profile: ByteKey(profile.clone()),
             loading: true,
             about: None,
+            saved_title: words::SAVED.to_owned(),
             secrets: Vec::new(),
             kept: None,
             add: button(profile, "Add a Secret…", SecretsAct::Add),
@@ -100,7 +119,9 @@ impl Secrets {
             lost: Vec::new(),
             lost_title: words::LOST_TITLE.to_owned(),
             lost_about: words::LOST.to_owned(),
+            opens_title: words::CAN_OPEN.to_owned(),
             opens: Vec::new(),
+            opens_about: words::OTHERS_ASK.to_owned(),
             removed: Vec::new(),
             trouble: None,
             sheet: None,
@@ -129,11 +150,12 @@ impl Secrets {
             }
             let row = SecretRow {
                 secret: id(),
-                line: if about.name.is_empty() {
-                    String::new()
-                } else {
-                    beside_its_name(&about)
+                line: match (&*about.name, &*about.description) {
+                    ("", _) => String::new(),
+                    (_, description) if !about.websites.is_empty() => description.to_owned(),
+                    _ => beside_its_name(&about),
                 },
+                websites: about.websites.join(", "),
                 name: match about.name.is_empty() {
                     true => words::UNREADABLE.to_owned(),
                     false => about.name,
@@ -150,14 +172,23 @@ impl Secrets {
         }
         page.about = page.secrets.is_empty().then(|| words::ABOUT.to_owned());
         page.kept = (!page.secrets.is_empty()).then(|| words::KEPT.to_owned());
+        let own = letting::own(profile, told);
+        let is_here = |it: &SecretDevice| own == Some(&it.host_id[..]);
         let row = |it: &SecretDevice, line: &str| OpensRow {
             device: ByteKey(it.host_id.clone()),
             platform: it.platform(),
-            name: it.name.clone(),
+            name: match is_here(it) {
+                true => words::this(it.platform()).to_owned(),
+                false => it.name.clone(),
+            },
             line: line.to_owned(),
+            can: true,
             let_in: None,
         };
         let opens = said.devices.iter().filter(|it| !it.opens_vaults.is_empty());
+        let mut opens: Vec<_> = opens.collect();
+        opens.sort_by_key(|it| !is_here(it));
+        let opens = opens.into_iter();
         page.opens = opens
             .map(|it| row(it, words::opens_with(it.platform())))
             .collect();
@@ -178,7 +209,10 @@ impl Secrets {
                     true => words::LETTING_IN.to_owned(),
                     false => words::opens_not(!it.opens_vaults.is_empty(), away),
                 };
-                let mut row = row(it, &line);
+                let mut row = OpensRow {
+                    can: false,
+                    ..row(it, &line)
+                };
                 if !away {
                     let mut does = button(profile, "Let In…", SecretsAct::AskToLetIn(host()));
                     if going {

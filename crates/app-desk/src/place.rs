@@ -24,6 +24,8 @@ pub enum Rail {
     Usage,
     /// Where sandboxes run, and what they have.
     Sandboxes,
+    /// The keys and passwords agents may ask for, and which devices open them.
+    Secrets,
 }
 
 /// One of the app's windows.
@@ -240,7 +242,7 @@ impl Place {
     pub(crate) fn pages(&self, body: &Body) -> std::collections::BTreeSet<Page> {
         let mut pages = std::collections::BTreeSet::new();
         if self.settings {
-            pages.extend([Page::Settings, Page::Secrets]);
+            pages.insert(Page::Settings);
         }
         // Setting up takes the main window while it runs, and home offers
         // what was put off once it is over.
@@ -270,6 +272,9 @@ impl Place {
                 }
                 Rail::Sandboxes => {
                     pages.insert(Page::Sandboxes);
+                }
+                Rail::Secrets => {
+                    pages.insert(Page::Secrets);
                 }
             }
         }

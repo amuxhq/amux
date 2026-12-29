@@ -127,8 +127,10 @@ Too** adds it to the secret.
 
 ## Save a secret
 
-Open **Secrets** in the settings of the Mac or Windows app, or from your picture
-on a phone. In the terminal, `amux secret add <name>` does the same.
+Open **Secrets**, the keyhole beside Usage in the Mac or Windows app (⌘5, or
+**Ctrl+5** on Windows), or from your picture on a phone. In the terminal app
+press `v`. In a shell, `amux secret add <name>` saves one, and with a name you
+have it replaces that key and keeps the rest.
 
 | | |
 |---|---|
@@ -140,6 +142,11 @@ on a phone. In the terminal, `amux secret add <name>` does the same.
 Your agents, in sandboxes too, can see the name, the description and the
 websites of every secret, so that they can ask for the right one. They never see
 a key. Only you can change what a secret says.
+
+To change one, choose **Change…** in its menu. You can change the description on
+any device. The name and the websites say where the key may go, so they're
+locked with it: a device that can't open the secret asks for the key again to
+change those.
 
 Don't save a key an agent may have without asking. Put that in the project's
 `.env`.
@@ -159,7 +166,10 @@ key there, for that once. A key you paste where it can't be saved is gone after
 that: the card says so, and the agent knows to ask you for it again.
 
 The first device you save a secret on can open them. Let in another from the
-Secrets page there. With two, you don't lose your secrets when you lose one.
+Secrets page there, which shows a tick beside each that can. With two, you don't lose your secrets when you lose one.
+
+When you unpair a device, the page says which secrets it could open, until each
+has a new key or is deleted. The keys are still locked there.
 
 If none of your devices can open a secret any more, nobody can. Delete it, and
 make a new key where the old one came from.

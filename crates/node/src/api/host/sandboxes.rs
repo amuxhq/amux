@@ -13,7 +13,17 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
-    AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse, ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest, ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse, ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse, ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest, ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
+    AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse,
+    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
+    DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
+    DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
+    FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest,
+    ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
+    ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
+    PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse,
+    ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest,
+    ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
+    SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
     SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
     SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
     SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,

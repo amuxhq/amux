@@ -11,10 +11,12 @@ thin a wall. Three parts share the work:
   and whether another machine fits. It does nothing itself.
 - `vmd` is the root service, `amux vmd`. It does the steps, and answers
   `MachineService` on `/run/amux-vmd.sock`, which only the computer's own amux
-  may open.
+  may open. `MachineAdminService` beside it changes the limits, turns sandboxes
+  off and takes a newer amux.
 - The computer's ordinary daemon passes `MachineService` calls from paired
   devices to that socket unread, and says beside each where the profile takes
-  links. It runs agents, so it never has root.
+  links. It passes on nothing of `MachineAdminService`: the person's other
+  devices ask it to change what sandboxes have, and it asks. It runs agents, so it never has root.
 
 `sandbox-providers`' `Device` is the other end: `MachineService` as one more
 sandbox provider.
@@ -140,7 +142,7 @@ that stays, and only what was asked for changes.
 ## Updating root's part
 
 Once amux on the computer has updated, it hands `vmd` the new program and the
-manifest that named it (`MachineService.UpdateMachineService`), which the
+manifest that named it (`MachineAdminService.UpdateMachineService`), which the
 supervisor keeps beside the program. Nobody is asked for a password.
 
 Agents run as that account, so what hands it over is not trusted. `vmd` copies
@@ -261,7 +263,7 @@ moved on corrupts it.
 
 What an awake sandbox does is lost with the computer it is on, and nobody
 reaches it while amux there is stopped. So the last thing a daemon does that is
-stopped for good is to ask `vmd` to put all to sleep (`MachineService.SleepMachines`).
+stopped for good is to ask `vmd` to put all to sleep (`MachineAdminService.SleepMachines`).
 Its supervisor tells it which of the two a stop is
 ([Activation](SUPERVISOR.md#activation)). It waits 20 seconds at most, so that
 the supervisor doesn't end it first; `vmd` goes on with what is left. A machine

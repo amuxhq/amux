@@ -10,11 +10,14 @@ use daemon_core::from_wire;
 use daemon_core::payload::ClientRequest;
 use store::AgentRow;
 use wire::inventory_event::Of;
-use wire::{Phase, SharedChat, SharedSandbox};
+use wire::{
+    Phase, SharedChat, SharedSandboxFiled, SharedSandboxSaid, UnpushedCount, UnpushedCounts,
+    UnpushedWork,
+};
 
 use super::{Look, Runtime, Unit, awake};
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::sandboxes;
+use crate::shared::sandboxes::{FILED, SAID, Sandbox, note_settled, sandboxes};
 use crate::{HostId, pairing};
 
 /// How long before the stream of rows is opened again after it ended.
@@ -22,14 +25,14 @@ const REOPEN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The row of a chat in the sandbox `id` that has not been heard from.
 /// None for a sandbox that has none.
-pub(super) fn row_of(id: HostId, sandbox: &SharedSandbox, phase: Phase) -> Option<wire::Agent> {
-    let chat = sandbox.chat.clone()?;
+pub(super) fn row_of(id: HostId, sandbox: &Sandbox, phase: Phase) -> Option<wire::Agent> {
+    let chat = sandbox.chat()?;
     let kind = wire::agents::own_provider(&chat.provider)
         .map_or(wire::Kind::Acp, |provider| provider.kind);
     Some(wire::Agent {
         agent_id: chat.agent_id,
-        parent: sandbox.parent.clone(),
-        started_by: sandbox.started_by.clone(),
+        parent: sandbox.started.parent.clone(),
+        started_by: sandbox.started.started_by.clone(),
         host_id: id.as_bytes().to_vec(),
         kind: kind as i32,
         provider: chat.provider,
@@ -62,14 +65,16 @@ fn told_of(row: &AgentRow) -> SharedChat {
     }
 }
 
-/// Of the agents in the sandbox `id`, the one it was started for: the first
-/// that no other there started.
-fn first_of(rows: Vec<AgentRow>, id: HostId) -> Option<AgentRow> {
-    let there = |host: &[u8]| host == id.as_bytes();
-    rows.into_iter()
-        .filter(|row| there(&row.agent.host))
-        .filter(|row| !row.parent.as_ref().is_some_and(|of| there(&of.host)))
-        .min_by_key(|row| row.created_at_ms)
+/// `unpushed` as the others are told of it.
+fn counts(unpushed: Vec<UnpushedWork>) -> Vec<UnpushedCount> {
+    let count = |work: UnpushedWork| UnpushedCount {
+        folder: work.folder,
+        changed_files: work.changed_files,
+        stashes: work.stashes,
+        commits: work.branches.iter().map(|branch| branch.commits).sum(),
+        is_unknown: !work.unknown.is_empty(),
+    };
+    unpushed.into_iter().map(count).collect()
 }
 
 impl ProfileRuntime {
@@ -78,12 +83,11 @@ impl ProfileRuntime {
     /// could not hear it.
     pub(super) async fn list_chats(&self) {
         let Some(edge) = self.edge() else { return };
-        let listed: Vec<(HostId, SharedSandbox)> =
-            self.shared().read(|list| sandboxes(list).collect());
+        let listed: Vec<(HostId, Sandbox)> = self.shared().read(|list| sandboxes(list).collect());
         let unheard = self.read_store(move |store| {
             let unheard = |id: &HostId| matches!(store.host_generation(id.as_bytes()), Ok(None));
             let mut listed = listed;
-            listed.retain(|(id, sandbox)| sandbox.filing_unheard || unheard(id));
+            listed.retain(|(id, sandbox)| sandbox.filing_is_unheard() || unheard(id));
             listed
         });
         for (id, sandbox) in unheard.await.unwrap_or_default() {
@@ -96,7 +100,7 @@ impl ProfileRuntime {
                 ClientRequest::AwaitChat {
                     chat: Box::new(row),
                     first: None,
-                    filed: sandbox.filing_unheard,
+                    filed: sandbox.filing_is_unheard(),
                 },
             )
             .await;
@@ -106,20 +110,69 @@ impl ProfileRuntime {
         }
     }
 
-    /// The chat of the sandbox `id`, which this device is linked to, where
-    /// the list has it otherwise than the sandbox does, or not at all.
-    pub(super) async fn chat_to_tell(
+    /// The chats of the sandbox `id`, as they are known here.
+    async fn chats_in(&self, id: HostId) -> Vec<AgentRow> {
+        let there = move |host: &[u8]| host == id.as_bytes();
+        let rows = self.read_store(|store| store.agents()).await;
+        let rows = rows.ok().and_then(Result::ok).unwrap_or_default();
+        let is_chat = |row: &AgentRow| {
+            // One that another there started is that one's.
+            there(&row.agent.host) && !row.parent.as_ref().is_some_and(|of| there(&of.host))
+        };
+        rows.into_iter().filter(is_chat).collect()
+    }
+
+    /// Whether every chat of the sandbox `id` but `chat` is settled.
+    pub(super) async fn others_are_settled(&self, id: HostId, chat: &[u8]) -> bool {
+        let chats = self.chats_in(id).await;
+        let mut others = chats.iter().filter(|row| row.agent.agent != chat);
+        others.all(AgentRow::is_closed)
+    }
+
+    /// Tells the others what the sandbox of `unit`, which this device is linked
+    /// to, says otherwise than the list; whether there was any of it.
+    pub(super) async fn passes_on(
         &self,
-        id: HostId,
-        sandbox: &SharedSandbox,
-    ) -> Option<SharedChat> {
-        let known = sandbox.chat.as_ref().map(|chat| chat.agent_id.clone());
-        let row = self.read_store(move |store| match known {
-            Some(agent) => store.agent_by_id(&agent),
-            None => store.agents().map(|rows| first_of(rows, id)),
-        });
-        let now = Some(told_of(&row.await.ok()?.ok()??));
-        (now != sandbox.chat).then_some(now).flatten()
+        unit: &Unit,
+        sandbox: &Sandbox,
+    ) -> Result<bool, wire::Error> {
+        let (id, now) = (unit.id, self.clock_now());
+        let chats = self.chats_in(id).await;
+        let chat = match &sandbox.said.chat {
+            Some(known) => chats.iter().find(|row| row.agent.agent == known.agent_id),
+            // It was started for the first.
+            None => chats.iter().min_by_key(|row| row.created_at_ms),
+        };
+        let chat = chat.map(told_of);
+        let unpushed = unit.said.lock().unwrap().clone();
+        let unpushed = unpushed.map(|said| counts(said.unpushed));
+        let mut told = sandbox.said.clone();
+        told.chat = chat.or(told.chat);
+        // When it said the same before is no news.
+        if let Some(folders) = unpushed
+            && told.unpushed.as_ref().map(|held| &held.folders) != Some(&folders)
+        {
+            told.unpushed = Some(UnpushedCounts {
+                folders,
+                said_at_ms: now,
+            });
+        }
+        let is_news = told != sandbox.said;
+        if is_news {
+            self.revise_sandbox(SAID, id, |said: &mut SharedSandboxSaid| {
+                let heard = said.heard_filed_at_ms;
+                *said = told;
+                said.heard_filed_at_ms = heard;
+            })?;
+        }
+        let all = chats.iter().all(AgentRow::is_closed);
+        let is_noted = chats.is_empty() || all == sandbox.filed.settled_at_ms.is_some();
+        if !is_noted {
+            self.revise_sandbox(FILED, id, |filed: &mut SharedSandboxFiled| {
+                note_settled(filed, all, now);
+            })?;
+        }
+        Ok(is_news || !is_noted)
     }
 
     /// Has the sandbox that the chat `agent` is in looked at. The sandbox too
@@ -172,7 +225,7 @@ pub(super) async fn follow(runtime: Runtime) {
 impl ProfileRuntime {
     fn tells_otherwise(&self, unit: &Unit, agent: &wire::Agent) -> bool {
         self.shared_sandbox(unit.id)
-            .is_some_and(|sandbox| match sandbox.chat {
+            .is_some_and(|sandbox| match sandbox.said.chat {
                 Some(chat) => chat.agent_id == agent.agent_id && told_of(&from_wire(agent)) != chat,
                 None => true,
             })

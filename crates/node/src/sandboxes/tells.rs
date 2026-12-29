@@ -5,11 +5,12 @@ use daemon_core::payload::{Push, Pushed};
 use sandbox_core::device::Trouble;
 use shared_values::List;
 use uuid::Uuid;
-use wire::{Said, SandboxStop, SharedSandbox};
+use wire::{Said, SandboxStop};
 
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::PROVIDER;
+use crate::shared::sandboxes::Sandbox;
 use crate::terminals::{phones, send_push};
 
 /// When the entry of the account `sandbox_provider_id` was last written, as by a new
@@ -30,8 +31,10 @@ impl ProfileRuntime {
 
     /// Says on the phones paired with this device what stops the sandbox `id`.
     /// A tap there opens its chat.
-    pub(super) async fn tell_stopped(&self, id: HostId, sandbox: SharedSandbox, trouble: Trouble) {
-        let Some(chat) = sandbox.chat else { return };
+    pub(super) async fn tell_stopped(&self, id: HostId, sandbox: Sandbox, trouble: Trouble) {
+        let Some(chat) = sandbox.said.chat else {
+            return;
+        };
         let why = match trouble {
             Trouble::SignIn => SandboxStop::Key,
             Trouble::Plan => SandboxStop::Plan,
@@ -47,7 +50,7 @@ impl ProfileRuntime {
             | Trouble::StartsUsed
             | Trouble::Busy => return,
         };
-        let runs_on = self.runs_on(&sandbox.sandbox_provider_id);
+        let runs_on = self.runs_on(&sandbox.started.sandbox_provider_id);
         let push = Push {
             host_id: id.as_bytes().to_vec(),
             agent_id: chat.agent_id,
@@ -55,7 +58,7 @@ impl ProfileRuntime {
             name: chat.name,
             what: Pushed::Sandbox {
                 about: match trouble.is_the_accounts() {
-                    true => sandbox.sandbox_provider_id,
+                    true => sandbox.started.sandbox_provider_id,
                     false => id.as_bytes().to_vec(),
                 },
                 said: Said::SandboxStopped { runs_on, why },

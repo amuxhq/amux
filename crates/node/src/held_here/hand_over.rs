@@ -55,7 +55,7 @@ pub(super) async fn hand_over(paths: &Paths, amux: &Path, there: &str) -> Result
         .take_while(|part| std::future::ready(part.is_ok()))
         .filter_map(|part| std::future::ready(part.ok()));
     let parts = parts.map(|part| UpdateMachineServiceRequest { part: Some(part) });
-    let mut root = wire::machine_service_client(service(&paths.socket).await?);
+    let mut root = wire::machine_admin_service_client(service(&paths.socket).await?);
     root.update_machine_service(parts).await?;
     Ok(true)
 }

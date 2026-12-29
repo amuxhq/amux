@@ -225,7 +225,6 @@ pub(crate) fn answer(
                 let said = wire::WantAwakeResponse {
                     power: stands.power,
                     trouble: stands.trouble,
-                    said: stands.said.clone(),
                 };
                 Poll::Ready(Some(Ok(Response::WantAwake(Box::new(said)))))
             }))

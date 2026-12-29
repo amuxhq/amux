@@ -90,15 +90,15 @@ impl ProfileRuntime {
     ) {
         let accounts: Vec<_> = self.shared().read(|list| connected(list).collect());
         for (id, account) in accounts {
-            let id = id.as_bytes().to_vec();
             if account.kind() == SandboxProviderKind::Device
-                || !self.sandboxes.of_charges(&id, &is_due)
+                || !self.sandboxes.of_charges(id.as_bytes(), &is_due)
             {
                 continue;
             }
-            let Some(open) = self.open_account(&account) else {
+            let Some(open) = self.open_account(id, &account) else {
                 continue;
             };
+            let id = id.as_bytes().to_vec();
             let me = self.clone();
             tokio::spawn(async move {
                 let failed = |error| tracing::info!(%error, "an account did not say what it has");

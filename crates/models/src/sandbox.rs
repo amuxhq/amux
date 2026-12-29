@@ -17,7 +17,8 @@
 //! provider keeps it for a while only. An answer may be lost, a call never
 //! heard, or carried out long after its caller gave up on it. A machine may
 //! lose its power, stop at its time limit, vanish, or be put back to the
-//! disk it last slept with.
+//! disk it last slept with. Where the provider is a computer of the person's
+//! own, that may go away with everything on it, and come back.
 //!
 //! Time stands still while the world is explored: a device that waits may
 //! act at once, as it does when its person asks again, since any wait can
@@ -42,7 +43,7 @@ use std::time::Duration;
 
 use daemon_core::generation::{LastRun, at_start};
 use sandbox_core::chores::{self, Known};
-use sandbox_core::device::{Asked, Device, Do, Done, Entry, Ms, Next, Seen};
+use sandbox_core::device::{Asked, Device, Do, Done, Entry, Held, Ms, Next, Seen};
 use sandbox_core::provider::{
     Facts, From, Listing, Machine as Listed, MachineName, MachineRef, Power, ProviderError, Size,
 };
@@ -117,6 +118,8 @@ pub enum Plant {
     /// A device wakes a sandbox it last heard of as at work, however often
     /// that brought nothing new.
     WakesForNothing,
+    /// A device asks a computer that is away.
+    AsksWhileAway,
 }
 
 /// The kind of provider the sandbox is on.
@@ -151,6 +154,8 @@ pub struct SandboxLife {
     pub cuts: u8,
     /// Times a machine is stopped at its provider's time limit.
     pub limits: u8,
+    /// Times the person's computer that the sandbox runs on goes away.
+    pub aways: u8,
     /// The provider loses the machine.
     pub vanishes: bool,
     /// The provider puts the machine back to the disk it last slept with.
@@ -358,6 +363,7 @@ struct Counts {
     crashes: u8,
     cuts: u8,
     limits: u8,
+    aways: u8,
     put_backs: u8,
     laters: u8,
     names: u8,
@@ -381,6 +387,7 @@ struct Witness {
     not_raised: bool,
     obeyed_removed: bool,
     made_again: bool,
+    asked_away: bool,
     just: Just,
 }
 
@@ -403,6 +410,9 @@ pub struct State {
     devices: [Dev; 2],
     vms: Vec<Vm>,
     late: Vec<Call>,
+    /// The computer the machines are on is asleep or off: nothing goes on
+    /// there, nothing reaches it, and every device knows.
+    away: bool,
     counts: Counts,
     seen: Witness,
     judged: Judged,
@@ -494,6 +504,12 @@ pub enum Action {
     ReachesLimit(u8),
     Vanishes(u8),
     PutBack(u8),
+    /// The computer the machines are on goes away. What it was asked just
+    /// before was carried out or not, and is not answered.
+    GoesAway {
+        arrives: bool,
+    },
+    ComesBack,
     /// A long while passes.
     Later,
     /// Something writes in a sandbox that has settled: planted.
@@ -558,7 +574,14 @@ impl Dev {
     }
 
     /// What it asks itself what is next with, as `model` has it.
-    fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife, now: Ms) -> (Entry, Seen) {
+    fn asks(
+        &self,
+        kept: &Kept,
+        deleted: bool,
+        model: &SandboxLife,
+        away: bool,
+        now: Ms,
+    ) -> (Entry, Seen) {
         let left_at_work = self.link.is_none() && at_work(&self.copy.chat);
         let heard = match model.planted(Plant::WakesForNothing) {
             true => (now, 0),
@@ -573,10 +596,10 @@ impl Dev {
             has_task: self.task,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
+            computer: (away && !model.planted(Plant::AsksWhileAway)).then_some(Held::Offline),
             // What it says of being busy is for moving a time limit, which is
             // left out. So is an account with no place for one more, or that
-            // begins to pay, a computer that cannot be asked, another size, and
-            // a disk that is being kept.
+            // begins to pay, another size, and a disk that is being kept.
             ..Seen::default()
         };
         (entry, seen)
@@ -744,6 +767,7 @@ impl SandboxLife {
             crashes: 0,
             cuts: 0,
             limits: 0,
+            aways: 0,
             vanishes: false,
             put_backs: 0,
             laters: 0,
@@ -794,16 +818,22 @@ impl SandboxLife {
             Self {
                 cuts: 1,
                 asleep: true,
-                ..typing.clone()
+                ..typing
             },
         ];
-        let alone = happens.clone().map(|world| Self {
+        // With two devices this one is the largest of all, for the nightly run.
+        let away = Self {
+            aways: 1,
+            ..quiet.clone()
+        };
+        let alone = happens.clone().into_iter().chain([away]).map(|world| Self {
             alone: true,
             types: 0,
             messages: 2,
             lost: 1,
             ..world
         });
+        let alone: Vec<_> = alone.collect();
         let asked = [
             Self {
                 removes: true,
@@ -826,7 +856,7 @@ impl SandboxLife {
                 ..quiet
             },
         ];
-        [alone, happens, asked].concat()
+        [&alone[..], &happens, &asked].concat()
     }
 
     /// The larger ones a nightly run explores whole.
@@ -860,6 +890,11 @@ impl SandboxLife {
             Self {
                 cuts: 1,
                 ..asleep.clone()
+            },
+            Self {
+                aways: 1,
+                types: 1,
+                ..quiet.clone()
             },
             Self {
                 limits: 1,
@@ -910,6 +945,7 @@ impl SandboxLife {
             crashes: 1,
             cuts: 1,
             limits: 2,
+            aways: 1,
             vanishes: put_backs == 0,
             put_backs,
             laters: 1,
@@ -940,7 +976,7 @@ impl SandboxLife {
             return;
         };
         dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, self, s.now);
+        let (entry, seen) = dev.asks(&kept, deleted, self, s.away, s.now);
         let mut asked = dev.device.clone();
         if !matches!(
             asked.next(&entry, &seen, Some(&self.facts), s.now),
@@ -953,7 +989,7 @@ impl SandboxLife {
     /// The device asks what is next and does it, up to a call that is then
     /// on its way. `hurried`, what it waits for is over.
     fn act(&self, s: &mut State, at: usize, hurried: bool) -> Acted {
-        let (now, names) = (s.now, s.counts.names);
+        let (now, names, away) = (s.now, s.counts.names, s.away);
         let dev = &mut s.devices[at];
         if !dev.on || dev.flight.is_some() {
             return Acted::Nothing;
@@ -962,7 +998,7 @@ impl SandboxLife {
             return Acted::Nothing;
         };
         dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, self, now);
+        let (entry, seen) = dev.asks(&kept, deleted, self, away, now);
         let mut next = dev.device.next(&entry, &seen, Some(&self.facts), now);
         if let Next::Wait(until) = next
             && hurried
@@ -974,6 +1010,8 @@ impl SandboxLife {
             Next::Wait(until) => return Acted::Waits(until),
             Next::Rest => return Acted::Nothing,
         };
+        let is_asked = !matches!(what, Do::Name | Do::KeepSeen | Do::Forget);
+        s.seen.asked_away |= away && is_asked && !deleted;
         match what {
             Do::Name => {
                 s.counts.names += 1;
@@ -987,6 +1025,10 @@ impl SandboxLife {
             Do::Forget => dev.change(at, ENTRY, None, now),
             Do::Tell { .. } if !kept.told && !dev.task && dev.link.is_none() => {
                 // The device that started it has not finished doing so.
+                dev.device.failed(busy(), now);
+                return Acted::Did;
+            }
+            Do::List if away => {
                 dev.device.failed(busy(), now);
                 return Acted::Did;
             }
@@ -1031,6 +1073,7 @@ impl SandboxLife {
         };
         let late_name = late_name(s.counts.made);
         let answer = match fault {
+            None if s.away => Err(busy()),
             None => self.provider(s, &call),
             Some(Action::AnswerLost(_)) => {
                 let _ = self.provider(s, &call);
@@ -1073,6 +1116,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         });
         let unmet = (!s.seen.deleted_unmet).then(|| Listed {
@@ -1082,6 +1126,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         });
         Listing {
@@ -1375,7 +1420,7 @@ impl SandboxLife {
         } = s;
         let (vm, dev) = (&mut vms[at], &mut devices[device]);
         let trusts = vm.disk.known && !removed(&vm.disk.list, device);
-        if !dev.on || kept(&dev.list).is_none() || !vm.runs() || !trusts {
+        if s.away || !dev.on || kept(&dev.list).is_none() || !vm.runs() || !trusts {
             return false;
         }
         let Some(daemon) = &mut vm.daemon else {
@@ -1504,7 +1549,7 @@ impl SandboxLife {
     }
 
     fn tidies(&self, s: &mut State, at: usize) -> bool {
-        if !s.devices[at].on {
+        if s.away || !s.devices[at].on {
             return false;
         }
         let list = &s.devices[at].list;
@@ -1530,7 +1575,7 @@ impl SandboxLife {
     }
 
     fn arrives(&self, s: &mut State, at: usize) -> bool {
-        if at >= s.late.len() {
+        if s.away || at >= s.late.len() {
             return false;
         }
         let call = s.late.remove(at);
@@ -1566,7 +1611,8 @@ impl SandboxLife {
 
     /// Leaves the world alone until it rests, and says how it then stands.
     /// Devices that are off stay off, and the one that was removed goes off:
-    /// what it does with the keys it had is not amux's to prevent.
+    /// what it does with the keys it had is not amux's to prevent. A computer
+    /// that is away comes back, as nothing can be had of it until then.
     /// `known` is shown each state on the way, with since when its machines
     /// have waited, and may say how that one ends.
     fn left_alone(
@@ -1575,6 +1621,7 @@ impl SandboxLife {
         mut known: impl FnMut(&State, &Waited) -> Option<End>,
     ) -> End {
         let mut s = from.clone();
+        s.away = false;
         // Of what has happened, only what bears on what comes next matters.
         s.counts = Counts {
             names: s.counts.names,
@@ -1800,6 +1847,7 @@ impl Machine for SandboxLife {
             devices: [first, second],
             vms: Vec::new(),
             late: Vec::new(),
+            away: false,
             counts: Counts::default(),
             seen: Witness::default(),
             judged: Judged::default(),
@@ -1884,9 +1932,32 @@ impl Machine for SandboxLife {
             out.push(Action::Remove);
         }
         out.extend((0..s.late.len()).map(Action::LateArrives));
+        if s.away {
+            out.push(Action::ComesBack);
+        } else if n.aways < self.aways {
+            out.push(Action::GoesAway { arrives: false });
+            if s.devices.iter().any(|dev| dev.flight.is_some()) {
+                out.push(Action::GoesAway { arrives: true });
+            }
+        }
         for vm in &s.vms {
             let id = vm.id;
             let unsynced = usize::from(vm.synced) < vm.disk.chat.len();
+            if vm.runs() && n.cuts < self.cuts {
+                out.push(Action::LosesPower {
+                    vm: id,
+                    loses: false,
+                });
+                if unsynced {
+                    out.push(Action::LosesPower {
+                        vm: id,
+                        loses: true,
+                    });
+                }
+            }
+            if s.away {
+                continue;
+            }
             match vm.power {
                 Power::Asleep => {
                     if self.kind == Kind::Forgets && vm.memory {
@@ -1932,18 +2003,6 @@ impl Machine for SandboxLife {
                 }
                 if vm.daemon.is_some() && n.crashes < self.crashes {
                     out.push(Action::Crashes(id));
-                }
-                if n.cuts < self.cuts {
-                    out.push(Action::LosesPower {
-                        vm: id,
-                        loses: false,
-                    });
-                    if unsynced {
-                        out.push(Action::LosesPower {
-                            vm: id,
-                            loses: true,
-                        });
-                    }
                 }
                 if self.planted(Plant::WritesWhileMarked) {
                     out.push(Action::Strays(id));
@@ -2123,6 +2182,25 @@ impl Machine for SandboxLife {
                 (vm.settled, vm.cut, vm.put_back) = (true, false, true);
                 true
             }
+            Action::GoesAway { arrives } => {
+                s.counts.aways += 1;
+                for at in 0..2 {
+                    let fault = match arrives {
+                        true => Action::AnswerLost(at),
+                        false => Action::NeverHeard(at),
+                    };
+                    self.answer(s, at, Some(fault));
+                }
+                s.away = true;
+                for daemon in s.vms.iter_mut().filter_map(|vm| vm.daemon.as_mut()) {
+                    daemon.links = [false; 2];
+                }
+                true
+            }
+            Action::ComesBack => {
+                s.away = false;
+                true
+            }
             Action::Later => {
                 s.counts.laters += 1;
                 s.now += LATER;
@@ -2197,6 +2275,10 @@ impl Machine for SandboxLife {
                 },
             ),
             Property::always(
+                "a computer that is away is asked for nothing, but to delete",
+                |_, s: &State| !s.seen.asked_away,
+            ),
+            Property::always(
                 "left alone, everything comes to rest",
                 |model, s: &State| model.end_of(s).rests,
             ),
@@ -2265,6 +2347,9 @@ impl Machine for SandboxLife {
 impl fmt::Debug for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "at {}s", self.now / 1_000)?;
+        if self.away {
+            write!(f, ", its computer away")?;
+        }
         for (at, dev) in self.devices.iter().enumerate() {
             write!(f, "\n       device {at}:")?;
             if !dev.on {

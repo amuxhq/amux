@@ -86,6 +86,7 @@ Long-running verification runs every night at 01:00 UTC in [`deep.yml`](../.gith
 | --- | --- | --- |
 | `Model (<model>)` | `models <model>` | `just models-nightly <model>`: each protocol model's tests at both CI and nightly bounds |
 | `Address sanitizer`, `Thread sanitizer` | `address`, `thread` | `just sanitize address` and `just sanitize thread` on the pinned nightly |
+| `Mac engine devices` | `devices` | The [simulated devices](../crates/vm-devices/README.md) of the Mac engine from 10,000 seeds, others each night, where a change runs 200 |
 | `Fuzz smoke` | `fuzz` | `just fuzz-smoke`: bounded fuzz run over every fuzz target (uploading crash artifacts on failure) |
 | `Quarantine probe` | `quarantine` | `scripts/quarantine.py probe --load --rounds 10 --fail-on-broken`: probes every quarantined test ten times under load ([Quarantining a flaky test](TESTING.md#quarantining-a-flaky-test)) |
 

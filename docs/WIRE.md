@@ -30,7 +30,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`sandbox_service.proto`](../proto/amux/v1/sandbox_service.proto) | `SandboxService`: the providers sandboxes run on, starting work in one, the files and texts they are given, and what a person decides about one ([sandboxes](SANDBOXES.md)) |
 | [`sandbox_control_service.proto`](../proto/amux/v1/sandbox_control_service.proto) | `SandboxControlService`: what a sandbox answers the devices that control it |
 | [`sandbox.proto`](../proto/amux/v1/sandbox.proto) | What a sandbox is told as it starts or wakes, and what it says of itself |
-| [`machine_service.proto`](../proto/amux/v1/machine_service.proto) | `MachineService`: the virtual machines a person's own computer holds for sandboxes ([sandboxes on your own computer](SANDBOX_COMPUTERS.md)) |
+| [`machine_service.proto`](../proto/amux/v1/machine_service.proto) | `MachineService`: the virtual machines a person's own computer holds for sandboxes ([sandboxes on your own computer](SANDBOX_COMPUTERS.md)). `MachineAdminService`: what only that computer's own daemon asks of them |
 | [`shared_values.proto`](../proto/amux/v1/shared_values.proto) | The list of named values a person's devices share, and what each name holds |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |

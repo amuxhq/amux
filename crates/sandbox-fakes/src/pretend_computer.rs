@@ -380,7 +380,7 @@ mod tests {
     async fn makes(machines: &dyn SandboxProvider, number: u8) -> (MachineName, MachineRef) {
         let name = MachineName::new("test-0", &[number; 16], u32::from(number));
         let made = loop {
-            match machines.create(&name, &From::Base, GB_8).await {
+            match machines.create(&name, &From::Base, GB_8, "").await {
                 // Its image is only just there.
                 Err(ProviderError::Busy { .. }) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -440,7 +440,7 @@ mod tests {
         let one_more = |number: u8| {
             let name = MachineName::new("test-0", &[number; 16], u32::from(number));
             let machines = machines.clone();
-            async move { machines.create(&name, &From::Base, GB_8).await }
+            async move { machines.create(&name, &From::Base, GB_8, "").await }
         };
         let Err(ProviderError::TooManyAwake { said }) = one_more(6).await else {
             panic!("five that may each need two and one that grows to eight are all that fit");
@@ -463,7 +463,7 @@ mod tests {
         computer.host().has_memory(&name.0, 3 * GIB_IN_MIB, 0);
         computer.host().has_disk(&name.0, 23 * GIB);
         makes(&*computer.machines(), 1).await;
-        let mut calls = crate::own_computer::calls(computer.socket().to_str().unwrap());
+        let (mut calls, _) = crate::own_computer::calls(computer.socket().to_str().unwrap());
         let is_so = async {
             loop {
                 let told = calls.list_machines(wire::ListMachinesRequest {});
@@ -564,7 +564,7 @@ mod tests {
         let (name, _) = makes(&*machines, 1).await;
         computer.host().has_disk(&name.0, 30 * GIB);
         computer.has_free(200);
-        let mut calls = crate::own_computer::calls(computer.socket().to_str().unwrap());
+        let (mut calls, mut root) = crate::own_computer::calls(computer.socket().to_str().unwrap());
         // It looks at the disk of one that is awake each second.
         let told = loop {
             let told = calls.describe_machines(wire::DescribeMachinesRequest {});
@@ -581,7 +581,7 @@ mod tests {
                 memory_mib: 8 << 10,
                 disk_bytes: disk_gb * GIB,
             });
-            let given = calls.set_machine_limits(wire::SetMachineLimitsRequest { limits });
+            let given = root.set_machine_limits(wire::SetMachineLimitsRequest { limits });
             given
                 .await
                 .map(drop)

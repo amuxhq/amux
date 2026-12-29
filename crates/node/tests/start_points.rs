@@ -316,7 +316,7 @@ async fn a_person_picks_from_the_repositories_their_sign_in_can_open() {
     let shop = ("github.com/acme/shop", true);
     let last = of(&[shop, ("github.com/ada/notes", false)]);
     assert_eq!(list("").await, (last, wire::GitHubTrouble::Unspecified));
-    let named = of(&[shop, ("github.com/acme/Old-Shop", false)]);
+    let named = of(&[shop, ("github.com/acme/old-shop", false)]);
     assert_eq!(
         list("sHop").await,
         (named, wire::GitHubTrouble::Unspecified)

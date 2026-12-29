@@ -34,11 +34,27 @@ amux_rust_test(
     deps = DEPS + TEST_DEPS,
     resources = ["//crates/interpret:fixtures"],
     binaries = True,
-    # Sharded across four parallel Buck2 actions (one shared binary) so the
-    # ~160 link stories finish in ~35-40 s instead of one ~130 s tail.
-    shards = 4,
+    # In parallel Buck2 actions on one shared binary. The stories of
+    # sandboxes start, sleep and wake real daemons, and are most of the half
+    # hour that these take one after another.
+    shards = 8,
     timeouts = {"threads": select({
         "DEFAULT": 4,
         "prelude//os:windows": 2,
     })},
+)
+
+# Costs what its machines cost: the `live` label keeps it out of
+# `just test`, and `just live sandbox-stories` runs it.
+amux_rust_test(
+    name = "sandbox_stories_live",
+    deps = DEPS + TEST_DEPS,
+    features = ["live"],
+    resources = ["//crates/interpret:fixtures"],
+    binaries = True,
+    labels = ["live"],
+    target_compatible_with = select({
+        "DEFAULT": [],
+        "prelude//os:windows": ["prelude//:none"],
+    }),
 )

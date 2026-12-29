@@ -412,7 +412,7 @@ The harness owns resources, verbs and observations, never scenarios. Scenarios l
 | `restart_daemon(host)` | Start it again from what its installation holds, under the same boot, and relink. |
 | `checkpoint_host(host)` | Record what has reached the drive: the store flushed and its file as it stands. |
 | `rewind_host(host, cuts)` | Power loss: daemon and agents die at once, the store goes back to the checkpoint without its write-ahead log, each named journal is cut at a byte, and the host returns under a new boot id. |
-| `advance(by)` | Move policy time on every host (driven nets only). |
+| `advance(by)` | Move policy time on every host in the net's process: a driven net's only time, and on top of the wall's in the others. |
 | `spawn(decl)`, `resume(name, text)` | Start an agent; start an exited agent's next incarnation. |
 | `settle(name)` | Wait until the agent rests on its host: idle or needing the person, nothing queued, so a creation prompt's turn has run. The fleet lists agents of one standing most recently active first; settling each before starting the next fixes that order. `settle_within` and `input_settled_within` take their own deadline; `patience_of(name)` is the agent's usual one. |
 | `turn_ended(name, k)` | Wait until the agent's `k`th turn has ended on its own host; returns the order of its last row. |
@@ -485,7 +485,12 @@ deadline knowing it was set. Relay credentials expire on the same clock (`CREDEN
 
 Transports stay on real time: a QUIC idle timer or a socket read is not policy. So does the core's link time, which
 every dial's deadline and pause is reckoned in: a link that drops is redialled as it would be off the net. Never
-pause the async runtime around real IO. `testnet serve` and the flood run on wall time, where `advance` is refused.
+pause the async runtime around real IO.
+
+`testnet serve`, the flood and the stories of [sandboxes](SANDBOXES.md) run on wall time, as what stands beside them
+keeps its own: a person's client, a pretend provider's machines. `advance` puts the net's daemons and its relay
+forward there. A story uses it for what a device waits for by policy, such as the half minute it leaves a resting
+machine up, and never sleeps through that.
 
 ## `testnet serve`
 

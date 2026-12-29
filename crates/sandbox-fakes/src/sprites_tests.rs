@@ -171,7 +171,10 @@ impl StandIn {
         // records that it ended cleanly.
         assert!(unused > Sprites::new("").facts().idle, "{unused:?}");
         let made = MachineName(name.to_owned());
-        let made = self.machines.create(&made, &From::Base, size(config)).await;
+        let made = self
+            .machines
+            .create(&made, &From::Base, size(config), "")
+            .await;
         let id = made.map_err(refused)?.id;
         let _ = self.machines.set_deadline(&id, unused).await;
         let kept = Kept {
@@ -273,7 +276,7 @@ impl StandIn {
                 let made = MachineName(to.to_owned());
                 let made = self
                     .machines
-                    .create(&made, &From::Copy(copy), kept.size)
+                    .create(&made, &From::Copy(copy), kept.size, "")
                     .await;
                 let id = made.map_err(refused)?.id.0;
                 // It is asleep, and has the labels of what it was made from.

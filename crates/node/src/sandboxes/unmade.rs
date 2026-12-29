@@ -12,26 +12,28 @@ use tonic::codegen::http;
 use tonic::{Request, Response, Status};
 use wire::{
     DeleteAgentRequest, DeleteAgentResponse, ErrorCode, Filing, PreviewDeleteRequest,
-    PreviewDeleteResponse, SetFilingRequest, SetFilingResponse, SharedSandbox,
+    PreviewDeleteResponse, SetFilingRequest, SetFilingResponse, SharedSandboxFiled,
+    SharedSandboxSaid,
 };
 
 use super::family::by_its_person;
-use super::{Runtime, Standing, Unit};
+use super::{Runtime, Standing};
 use crate::HostId;
 use crate::api::Caller;
 use crate::grpc::{status, wire_error};
 use crate::runtime::ProfileRuntime;
+use crate::shared::sandboxes::{FILED, SAID, Sandbox, note_settled};
 
 /// Whether no machine was heard of for it yet, so that nothing is lost with
 /// it and nobody answers for it.
-pub(super) fn is_unmade(sandbox: &SharedSandbox) -> bool {
-    !sandbox.told && sandbox.machine.as_ref().is_none_or(|machine| !machine.seen)
+pub(super) fn is_unmade(sandbox: &Sandbox) -> bool {
+    let runs_on = &sandbox.machine;
+    !runs_on.told && runs_on.machine.as_ref().is_none_or(|machine| !machine.seen)
 }
 
 /// Its person is done with it before it began.
-pub(super) fn is_settled(sandbox: &SharedSandbox) -> bool {
-    let chat = sandbox.chat.as_ref();
-    chat.is_some_and(|chat| chat.filing() == Filing::Closed)
+pub(super) fn is_settled(sandbox: &Sandbox) -> bool {
+    (sandbox.chat()).is_some_and(|chat| chat.filing() == Filing::Closed)
 }
 
 /// Answers a call for the agent in the sandbox `host`, or gives it back where
@@ -45,13 +47,13 @@ pub(crate) async fn answer(
     let Some(sandbox) = runtime.upgrade().and_then(|me| me.shared_sandbox(host)) else {
         return ControlFlow::Continue(request);
     };
-    if sandbox.filing_unheard && GOES_ON.contains(&path) {
+    if sandbox.filing_is_unheard()
+        && GOES_ON.contains(&path)
+        && let Some(me) = runtime.upgrade()
         // As the agent itself would open its chat again.
-        let me = runtime.upgrade();
-        let opened = me.map(|me| me.file_in_list(host, Filing::Open));
-        if let Some(Err(error)) = opened {
-            return ControlFlow::Break(status(error).into_http());
-        }
+        && let Err(error) = me.file_in_list(host, Filing::Open).await
+    {
+        return ControlFlow::Break(status(error).into_http());
     }
     if !is_unmade(&sandbox) && (path != SET_FILING || is_up_once_wanted(runtime, host).await) {
         return ControlFlow::Continue(request);
@@ -62,7 +64,7 @@ pub(crate) async fn answer(
     let me = &me;
     let deletes = "an agent deletes only its own children";
     ControlFlow::Break(match request.uri().path() {
-        "/amux.v1.AgentService/DeleteAgent" => {
+        DELETE => {
             let delete = |request: Request<DeleteAgentRequest>| async move {
                 me.may_act(&request, &request.get_ref().agent_id, deletes)
                     .await?;
@@ -93,6 +95,24 @@ pub(crate) async fn answer(
     })
 }
 
+/// Answers `request` for the sandbox `host`, whose own answer was lost, where it
+/// was to delete a chat there and the sandbox is deleted: the chat went with it.
+/// Any device deletes the machine as soon as it hears that the last chat is
+/// gone, which may be before whoever deleted that has its answer.
+pub(crate) async fn went(
+    runtime: &Runtime,
+    host: HostId,
+    request: http::Request<Body>,
+) -> Option<http::Response<Body>> {
+    let is_gone = request.uri().path() == DELETE && runtime.upgrade()?.is_deleted(host);
+    let done = |_: Request<DeleteAgentRequest>| async { Ok(Response::new(DeleteAgentResponse {})) };
+    match is_gone {
+        true => Some(answered(request, done).await),
+        false => None,
+    }
+}
+
+const DELETE: &str = "/amux.v1.AgentService/DeleteAgent";
 const SET_FILING: &str = "/amux.v1.AgentService/SetFiling";
 /// What has a settled chat go on.
 const GOES_ON: [&str; 3] = [
@@ -130,7 +150,7 @@ pub(super) async fn files_without_it(
     let Some(me) = runtime.upgrade() else {
         return Ok(false);
     };
-    me.file_in_list(host, filing)?;
+    me.file_in_list(host, filing).await?;
     me.list_chats().await;
     Ok(true)
 }
@@ -173,37 +193,58 @@ impl ProfileRuntime {
     /// Files the chat of the sandbox `id` in the list: the device that is to
     /// start it reads there whether it still is, and one that links to it tells
     /// it, where it is there.
-    fn file_in_list(&self, id: HostId, filing: Filing) -> Result<(), wire::Error> {
-        if let Some(mut sandbox) = self.shared_sandbox(id)
-            && let Some(chat) = &mut sandbox.chat
-        {
-            chat.filing = filing as i32;
-            sandbox.filing_unheard = !is_unmade(&sandbox);
-            self.keep_sandbox(id, &sandbox)?;
+    async fn file_in_list(&self, id: HostId, filing: Filing) -> Result<(), wire::Error> {
+        let Some(sandbox) = self.shared_sandbox(id) else {
+            return Ok(());
+        };
+        let Some(chat) = &sandbox.said.chat else {
+            return Ok(());
+        };
+        if is_unmade(&sandbox) {
+            // Nobody there has said how it is filed, or is to be told.
+            self.revise_sandbox(SAID, id, |said: &mut SharedSandboxSaid| {
+                if let Some(chat) = &mut said.chat {
+                    chat.filing = filing as i32;
+                }
+            })?;
         }
-        Ok(())
+        let all = filing == Filing::Closed && self.others_are_settled(id, &chat.agent_id).await;
+        let now = self.clock_now();
+        self.revise_sandbox(FILED, id, |filed: &mut SharedSandboxFiled| {
+            if !is_unmade(&sandbox) {
+                filed.filing = filing as i32;
+                // Two devices may have clocks apart, and this is the later.
+                filed.filed_at_ms = now.max(filed.filed_at_ms + 1);
+            }
+            note_settled(filed, all, now);
+        })
     }
 
     /// Tells a sandbox that is up how its person filed its chat while it was
     /// not.
     pub(super) async fn says_how_it_is_filed(
         &self,
-        unit: &Unit,
-        sandbox: &SharedSandbox,
+        id: HostId,
+        sandbox: &Sandbox,
     ) -> Result<(), wire::Error> {
-        let channel = self.reach(unit.id).await;
-        let channel = channel.map_err(|why| why.error(&self.host_name(unit.id)))?;
-        if let Some(chat) = &sandbox.chat {
-            let filed = SetFilingRequest {
+        let channel = self.reach(id).await;
+        let channel = channel.map_err(|why| why.error(&self.host_name(id)))?;
+        let filed = &sandbox.filed;
+        if let Some(chat) = &sandbox.said.chat {
+            let asked = SetFilingRequest {
                 agent_id: chat.agent_id.clone(),
-                filing: chat.filing,
+                filing: filed.filing,
             };
             let mut agents = wire::agent_service_client(channel);
-            let told = agents.set_filing(by_its_person(filed)).await;
+            let told = agents.set_filing(by_its_person(asked)).await;
             told.map_err(|refused| wire_error(ErrorCode::Unavailable, refused.message()))?;
         }
-        self.change_sandbox(unit, |sandbox| sandbox.filing_unheard = false)
-            .map_err(|error| wire_error(ErrorCode::Unavailable, error.to_string()))
+        self.revise_sandbox(SAID, id, |said: &mut SharedSandboxSaid| {
+            said.heard_filed_at_ms = filed.filed_at_ms.max(said.heard_filed_at_ms);
+            if let Some(chat) = &mut said.chat {
+                chat.filing = filed.filing;
+            }
+        })
     }
 
     async fn file_without_it(
@@ -211,7 +252,7 @@ impl ProfileRuntime {
         id: HostId,
         asked: SetFilingRequest,
     ) -> Result<SetFilingResponse, wire::Error> {
-        self.file_in_list(id, asked.filing())?;
+        self.file_in_list(id, asked.filing()).await?;
         self.list_chats().await;
         let row = self.row_of_agent(&asked.agent_id).await?;
         Ok(SetFilingResponse {

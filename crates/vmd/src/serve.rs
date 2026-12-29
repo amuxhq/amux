@@ -1,6 +1,6 @@
-//! Answering `MachineService` on the service's socket, and what happens
-//! without being asked: getting the image and the tools ready, and putting
-//! machines to sleep that say they are done.
+//! Answering `MachineService` and `MachineAdminService` on the service's
+//! socket, and what happens without being asked: getting the image and the
+//! tools ready, and putting machines to sleep that say they are done.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,13 +15,14 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 use tonic::{Request, Response, Status, Streaming};
+use wire::machine_admin_service_server::MachineAdminService;
 use wire::machine_service_server::MachineService;
 use wire::{
     CreateMachineRequest, CreateMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteMachineRequest, DeleteMachineResponse,
     DescribeMachinesRequest, DescribeMachinesResponse, HoldMachineRequest, HoldMachineResponse,
     ListMachinesRequest, ListMachinesResponse, Machine, MachineCopy, MachineLimits, MachinePower,
-    MachineSize, RunInMachineRequest, RunInMachineResponse, SaveMachineCopyRequest,
+    RunInMachineRequest, RunInMachineResponse, SandboxSize, SaveMachineCopyRequest,
     SaveMachineCopyResponse, SetMachineLimitsRequest, SetMachineLimitsResponse,
     SleepMachinesRequest, SleepMachinesResponse, StartMachineRequest, StartMachineResponse,
     StopMachineRequest, StopMachineResponse, TurnOffMachinesRequest, TurnOffMachinesResponse,
@@ -152,7 +153,8 @@ pub async fn answer_on(
         Some((listener.accept().await.map(|(stream, _)| stream), listener))
     });
     tonic::transport::Server::builder()
-        .add_service(wire::machine_service_server(calls))
+        .add_service(wire::machine_service_server(calls.clone()))
+        .add_service(wire::machine_admin_service_server(calls))
         .serve_with_incoming(incoming)
         .await?;
     Ok(())
@@ -201,6 +203,7 @@ async fn prepare(service: Arc<Service>) {
     }
 }
 
+#[derive(Clone)]
 struct Calls {
     service: Arc<Service>,
     /// Who hears what each machine asks, and carries its links.
@@ -338,11 +341,11 @@ async fn asks_to_sleep(mut stream: UnixStream) -> bool {
     matches!(read.await, Ok(Ok(_))) && &asked == b"sleep\n"
 }
 
-fn size(size: Option<MachineSize>) -> Size {
+fn size(size: Option<SandboxSize>) -> Size {
     let size = size.unwrap_or_default();
     Size {
         cpus: size.cpus,
-        memory_mib: size.memory_mib,
+        memory_mib: size.memory_gb.saturating_mul(1024),
     }
 }
 
@@ -358,13 +361,13 @@ fn on_the_wire(told: Told) -> Machine {
     Machine {
         name: told.name,
         power: power.into(),
-        size: Some(MachineSize {
+        size: Some(SandboxSize {
             cpus: told.size.cpus,
-            memory_mib: told.size.memory_mib,
+            memory_gb: told.size.memory_mib / 1024,
         }),
-        address: told.address,
         problem: told.problem,
         made_at_ms: told.made_at_ms,
+        repository: told.repository,
         held_memory_mib: told.held_mib,
         held_disk_bytes: told.disk_bytes,
         ran_out_of_memory: told.ran_out,
@@ -397,20 +400,14 @@ impl MachineService for Calls {
         let version = self.version.to_string();
         let told = self.ask(move |service| {
             let config = service.config();
-            let largest = service.largest();
             let short = service.short()?;
             Ok(DescribeMachinesResponse {
-                computer_name: os::system::computer_name().unwrap_or_default(),
                 limits: Some(MachineLimits {
                     memory_mib: config.memory_mib,
                     disk_bytes: config.disk_bytes,
                 }),
                 awake_memory_mib: service.held_mib(),
                 used_disk_bytes: service.used()?,
-                largest: Some(MachineSize {
-                    cpus: largest.cpus,
-                    memory_mib: largest.memory_mib,
-                }),
                 preparing: service.preparing(),
                 version,
                 short_disk_bytes: short.disk_bytes,
@@ -418,35 +415,6 @@ impl MachineService for Calls {
             })
         });
         Ok(Response::new(told.await?))
-    }
-
-    async fn set_machine_limits(
-        &self,
-        request: Request<SetMachineLimitsRequest>,
-    ) -> Answer<SetMachineLimitsResponse> {
-        let limits = request
-            .into_inner()
-            .limits
-            .ok_or_else(|| Status::invalid_argument("no limits"))?;
-        self.ask(move |service| service.set_limits(limits.memory_mib, limits.disk_bytes))
-            .await?;
-        Ok(Response::new(SetMachineLimitsResponse {}))
-    }
-
-    async fn turn_off_machines(
-        &self,
-        _: Request<TurnOffMachinesRequest>,
-    ) -> Answer<TurnOffMachinesResponse> {
-        self.ask(|service| service.turn_off()).await?;
-        Ok(Response::new(TurnOffMachinesResponse {}))
-    }
-
-    async fn update_machine_service(
-        &self,
-        request: Request<Streaming<UpdateMachineServiceRequest>>,
-    ) -> Answer<UpdateMachineServiceResponse> {
-        self.take_up(request.into_inner()).await.map_err(answer)?;
-        Ok(Response::new(UpdateMachineServiceResponse {}))
     }
 
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {
@@ -472,7 +440,8 @@ impl MachineService for Calls {
         let name = asked.name.clone();
         let told = self
             .ask(move |service| {
-                service.create(&asked.name, asked.copy.as_deref(), size(asked.size))
+                let copy = asked.copy.as_deref();
+                service.create(&asked.name, copy, &asked.repository, size(asked.size))
             })
             .await?;
         self.link_to(name.clone(), links_to).await?;
@@ -502,18 +471,6 @@ impl MachineService for Calls {
         let asked = request.into_inner();
         self.ask(move |service| service.stop(&asked.name)).await?;
         Ok(Response::new(StopMachineResponse {}))
-    }
-
-    async fn sleep_machines(
-        &self,
-        _: Request<SleepMachinesRequest>,
-    ) -> Answer<SleepMachinesResponse> {
-        self.ask(|service| {
-            service.sleep_all();
-            Ok(())
-        })
-        .await?;
-        Ok(Response::new(SleepMachinesResponse {}))
     }
 
     async fn delete_machine(
@@ -564,6 +521,50 @@ impl MachineService for Calls {
         self.ask(move |service| service.delete_copy(&asked.copy))
             .await?;
         Ok(Response::new(DeleteMachineCopyResponse {}))
+    }
+}
+
+#[tonic::async_trait]
+impl MachineAdminService for Calls {
+    async fn sleep_machines(
+        &self,
+        _: Request<SleepMachinesRequest>,
+    ) -> Answer<SleepMachinesResponse> {
+        self.ask(|service| {
+            service.sleep_all();
+            Ok(())
+        })
+        .await?;
+        Ok(Response::new(SleepMachinesResponse {}))
+    }
+
+    async fn set_machine_limits(
+        &self,
+        request: Request<SetMachineLimitsRequest>,
+    ) -> Answer<SetMachineLimitsResponse> {
+        let limits = request
+            .into_inner()
+            .limits
+            .ok_or_else(|| Status::invalid_argument("no limits"))?;
+        self.ask(move |service| service.set_limits(limits.memory_mib, limits.disk_bytes))
+            .await?;
+        Ok(Response::new(SetMachineLimitsResponse {}))
+    }
+
+    async fn turn_off_machines(
+        &self,
+        _: Request<TurnOffMachinesRequest>,
+    ) -> Answer<TurnOffMachinesResponse> {
+        self.ask(|service| service.turn_off()).await?;
+        Ok(Response::new(TurnOffMachinesResponse {}))
+    }
+
+    async fn update_machine_service(
+        &self,
+        request: Request<Streaming<UpdateMachineServiceRequest>>,
+    ) -> Answer<UpdateMachineServiceResponse> {
+        self.take_up(request.into_inner()).await.map_err(answer)?;
+        Ok(Response::new(UpdateMachineServiceResponse {}))
     }
 }
 

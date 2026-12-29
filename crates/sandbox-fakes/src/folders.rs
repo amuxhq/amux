@@ -248,11 +248,13 @@ impl SandboxProvider for Folders {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let call = Call::Create {
             name: name.clone(),
             from: from.clone(),
             size,
+            repository: repository.to_owned(),
         };
         match self.shared.ask(&call)? {
             Answer::Machine(machine) => Ok(machine),
@@ -299,8 +301,11 @@ impl SandboxProvider for Folders {
             let _ = done.send(ran);
         });
         let answer = answer.await;
-        let answering = self.rules().traits().answering;
-        tokio::time::sleep(answering).await;
+        // A story may change how long that is while it goes by.
+        let ran = Instant::now();
+        while ran.elapsed() < self.rules().traits().answering {
+            tokio::time::sleep(LOOK).await;
+        }
         match answer {
             Ok(Ok(ran)) => Ok(ran),
             Ok(Err(error)) => Err(ProviderError::busy(error.to_string())),
@@ -353,7 +358,7 @@ mod tests {
         let machines = crate::stand_in::machines(dir.path(), traits);
         let size = machines.facts().default_size;
         let name = MachineName("amux-test".into());
-        let made = machines.create(&name, &From::Base, size).await.unwrap();
+        let made = machines.create(&name, &From::Base, size, "").await.unwrap();
         // Only the shell's command names the machine: the program it waits
         // for is the system's.
         let script = r#"sh -c 'sleep 300 & echo $! > inner; wait' "$PRETEND_MACHINE" >/dev/null 2>&1 &

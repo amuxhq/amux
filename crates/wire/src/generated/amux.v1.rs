@@ -10769,16 +10769,14 @@ pub struct SharedSandboxProvider {
     /// kept for when it is connected again, as its machines are still there.
     #[prost(string, tag = "2")]
     pub key: ::prost::alloc::string::String,
-    /// The account as the provider names it, or the computer's name.
+    /// The account as the provider names it. Empty for the person's own computer,
+    /// whose name is its host's.
     #[prost(string, tag = "3")]
     pub label: ::prost::alloc::string::String,
-    /// The paired host that runs the machines, for the person's own computer.
-    #[prost(bytes = "vec", tag = "4")]
-    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
     /// What this person's machines are marked with in the account, in their
     /// names, so nobody else's there are ever touched. Up to six lowercase
     /// letters and digits, picked as the account is connected.
-    #[prost(string, tag = "5")]
+    #[prost(string, tag = "4")]
     pub mark: ::prost::alloc::string::String,
 }
 impl ::prost::Name for SharedSandboxProvider {
@@ -10802,6 +10800,10 @@ pub struct SharedSignIn {
     /// The host that gets the next one before then; empty when none does.
     #[prost(bytes = "vec", tag = "6")]
     pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// Whose it is, as its person would say it. Absent where the sign-in doesn't
+    /// tell.
+    #[prost(string, optional, tag = "7")]
+    pub account: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(oneof = "shared_sign_in::SignIn", tags = "1, 2, 3, 4")]
     pub sign_in: ::core::option::Option<shared_sign_in::SignIn>,
 }
@@ -11100,16 +11102,13 @@ impl ::prost::Name for SharedSetUpProposal {
         "type.googleapis.com/amux.v1.SharedSetUpProposal".into()
     }
 }
-/// What came of a sandbox's proposals. Apart from the proposal, which a device
-/// that has not heard of the answer may write once more.
+/// What a person answered to a sandbox's proposals. Apart from the proposal,
+/// which a device that has not heard of the answer may write once more.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSetUpAnswered {
-    /// The newest one a person answered.
+    /// The newest one they answered.
     #[prost(uint32, tag = "1")]
     pub number: u32,
-    /// When new sandboxes started ready because of one.
-    #[prost(int64, optional, tag = "2")]
-    pub ready_at_ms: ::core::option::Option<i64>,
 }
 impl ::prost::Name for SharedSetUpAnswered {
     const NAME: &'static str = "SharedSetUpAnswered";
@@ -11119,6 +11118,22 @@ impl ::prost::Name for SharedSetUpAnswered {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSetUpAnswered".into()
+    }
+}
+/// New sandboxes start ready because of a proposal of this one's.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpReady {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SharedSetUpReady {
+    const NAME: &'static str = "SharedSetUpReady";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpReady".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpReady".into()
     }
 }
 /// A setup an agent proposes to its person.
@@ -11210,16 +11225,13 @@ impl ::prost::Name for PreparedCopy {
         "type.googleapis.com/amux.v1.PreparedCopy".into()
     }
 }
-/// What the person's devices know of one repository, by its address
-/// (`github.com/acme/shop`).
+/// Where a repository, by its address (`github.com/acme/shop`), was last worked
+/// on in a sandbox. The size a person chose for its new ones is a name of its
+/// own; without that they have the provider's default.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedRepository {
-    /// The provider its last sandbox was started on.
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
-    /// The size its new sandboxes get; absent, the provider's default.
-    #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<SandboxSize>,
 }
 impl ::prost::Name for SharedRepository {
     const NAME: &'static str = "SharedRepository";
@@ -11303,7 +11315,8 @@ impl ::prost::Name for SetUpRun {
     }
 }
 /// One sandbox, from the moment a person asks for it until they delete its
-/// chat. Its id is its host id.
+/// chat. Its id is its host id. Only the device it was started on writes this,
+/// and writes it last: a device that has it has the rest as it began.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSandbox {
     #[prost(string, tag = "1")]
@@ -11312,46 +11325,24 @@ pub struct SharedSandbox {
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "3")]
     pub start_from: ::core::option::Option<StartFrom>,
-    /// Absent on a sandbox of the person's own computer.
-    #[prost(message, optional, tag = "4")]
-    pub cloud: ::core::option::Option<CloudToken>,
-    /// What was asked of the provider, kept before it is first asked, so a
-    /// device that asks again asks for the same machine. Absent until a
-    /// device is about to.
-    #[prost(message, optional, tag = "5")]
-    pub machine: ::core::option::Option<SandboxMachine>,
-    /// The key the sandbox answers under.
-    #[prost(bytes = "vec", tag = "6")]
-    pub pubkey: ::prost::alloc::vec::Vec<u8>,
-    /// Its machine has taken that key. One that comes up without it after this
-    /// has lost its disk, or not got it back yet.
-    #[prost(bool, tag = "7")]
-    pub told: bool,
-    /// The chat it was started for, as a device that never heard from the
-    /// sandbox lists it. A device with a link to the sandbox keeps it right.
-    /// Absent for one that has none.
-    #[prost(message, optional, tag = "8")]
-    pub chat: ::core::option::Option<SharedChat>,
-    #[prost(bytes = "vec", tag = "9")]
-    pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(enumeration = "SandboxPurpose", tag = "10")]
+    #[prost(enumeration = "SandboxPurpose", tag = "4")]
     pub purpose: i32,
+    /// The key the sandbox answers under.
+    #[prost(bytes = "vec", tag = "5")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "6")]
+    pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
     /// Who wrote the pull request it starts from, where they cannot push to the
     /// repository; empty where nobody could say.
-    #[prost(string, optional, tag = "11")]
+    #[prost(string, optional, tag = "7")]
     pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
     /// The agent that started its chat, when one did, as `Agent.parent` and
-    /// `Agent.started_by` say it. From the device that agent is on: of what the
-    /// sandbox says itself nothing else is believed.
-    #[prost(message, optional, tag = "12")]
+    /// `Agent.started_by` say it. Of what the sandbox says itself nothing else is
+    /// believed.
+    #[prost(message, optional, tag = "8")]
     pub parent: ::core::option::Option<AgentRef>,
-    #[prost(message, optional, tag = "13")]
+    #[prost(message, optional, tag = "9")]
     pub started_by: ::core::option::Option<AgentRef>,
-    /// Its person filed the chat while the sandbox could not be started to do it:
-    /// `chat.filing` is what they said, and the device that next links to the
-    /// sandbox tells it.
-    #[prost(bool, tag = "14")]
-    pub filing_unheard: bool,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -11361,6 +11352,123 @@ impl ::prost::Name for SharedSandbox {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSandbox".into()
+    }
+}
+/// The machine of a sandbox, from whichever device starts it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSandboxMachine {
+    /// What was asked of the provider, kept before it is first asked, so a
+    /// device that asks again asks for the same machine. Absent until a
+    /// device is about to.
+    #[prost(message, optional, tag = "1")]
+    pub machine: ::core::option::Option<SandboxMachine>,
+    /// It has taken the sandbox's key. One that comes up without it after this
+    /// has lost its disk, or not got it back yet.
+    #[prost(bool, tag = "2")]
+    pub told: bool,
+    /// Absent on a sandbox of the person's own computer, until its account pays.
+    #[prost(message, optional, tag = "3")]
+    pub cloud: ::core::option::Option<CloudToken>,
+}
+impl ::prost::Name for SharedSandboxMachine {
+    const NAME: &'static str = "SharedSandboxMachine";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxMachine".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxMachine".into()
+    }
+}
+/// What a sandbox's person did with its chats while it could not hear of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSandboxFiled {
+    /// How they filed the chat it was started for, and when. A device that links
+    /// to the sandbox tells it.
+    #[prost(enumeration = "Filing", tag = "1")]
+    pub filing: i32,
+    #[prost(int64, tag = "2")]
+    pub filed_at_ms: i64,
+    /// All its chats have been settled since then. Absent while one is not.
+    #[prost(int64, optional, tag = "3")]
+    pub settled_at_ms: ::core::option::Option<i64>,
+}
+impl ::prost::Name for SharedSandboxFiled {
+    const NAME: &'static str = "SharedSandboxFiled";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxFiled".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxFiled".into()
+    }
+}
+/// What a sandbox said, as a device linked to it heard.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SharedSandboxSaid {
+    /// The chat it was started for. As the device it was started on made it,
+    /// until the sandbox says otherwise. Absent for one that has none.
+    #[prost(message, optional, tag = "1")]
+    pub chat: ::core::option::Option<SharedChat>,
+    /// Absent until it has said.
+    #[prost(message, optional, tag = "2")]
+    pub unpushed: ::core::option::Option<UnpushedCounts>,
+    /// It has heard what was filed up to then.
+    #[prost(int64, tag = "3")]
+    pub heard_filed_at_ms: i64,
+}
+impl ::prost::Name for SharedSandboxSaid {
+    const NAME: &'static str = "SharedSandboxSaid";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSandboxSaid".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSandboxSaid".into()
+    }
+}
+/// What would have been lost with a sandbox's machine when it last said so. For
+/// showing only: it may have worked on since.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UnpushedCounts {
+    #[prost(message, repeated, tag = "1")]
+    pub folders: ::prost::alloc::vec::Vec<UnpushedCount>,
+    /// When it first said this.
+    #[prost(int64, tag = "2")]
+    pub said_at_ms: i64,
+}
+impl ::prost::Name for UnpushedCounts {
+    const NAME: &'static str = "UnpushedCounts";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UnpushedCounts".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UnpushedCounts".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnpushedCount {
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub changed_files: u32,
+    #[prost(uint32, tag = "3")]
+    pub stashes: u32,
+    #[prost(uint32, tag = "4")]
+    pub commits: u32,
+    /// Git could not say what is there, so there may be more.
+    #[prost(bool, tag = "5")]
+    pub is_unknown: bool,
+}
+impl ::prost::Name for UnpushedCount {
+    const NAME: &'static str = "UnpushedCount";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.UnpushedCount".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.UnpushedCount".into()
     }
 }
 /// What a list of chats shows of one that is not at work. What it is at only
@@ -19742,23 +19850,6 @@ pub mod tunnel_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct MachineSize {
-    #[prost(uint32, tag = "1")]
-    pub cpus: u32,
-    #[prost(uint32, tag = "2")]
-    pub memory_mib: u32,
-}
-impl ::prost::Name for MachineSize {
-    const NAME: &'static str = "MachineSize";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.MachineSize".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.MachineSize".into()
-    }
-}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Machine {
     #[prost(string, tag = "1")]
@@ -19766,10 +19857,7 @@ pub struct Machine {
     #[prost(enumeration = "MachinePower", tag = "2")]
     pub power: i32,
     #[prost(message, optional, tag = "3")]
-    pub size: ::core::option::Option<MachineSize>,
-    /// Its address on the computer, where the computer's own daemon reaches it.
-    #[prost(string, tag = "4")]
-    pub address: ::prost::alloc::string::String,
+    pub size: ::core::option::Option<SandboxSize>,
     /// Why its last start failed. Empty when it did not.
     #[prost(string, tag = "5")]
     pub problem: ::prost::alloc::string::String,
@@ -19784,6 +19872,9 @@ pub struct Machine {
     pub held_memory_mib: u64,
     #[prost(uint64, tag = "9")]
     pub held_disk_bytes: u64,
+    /// As it was made for.
+    #[prost(string, tag = "10")]
+    pub repository: ::prost::alloc::string::String,
 }
 impl ::prost::Name for Machine {
     const NAME: &'static str = "Machine";
@@ -19809,8 +19900,6 @@ impl ::prost::Name for DescribeMachinesRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DescribeMachinesResponse {
-    #[prost(string, tag = "1")]
-    pub computer_name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub limits: ::core::option::Option<MachineLimits>,
     /// What awake machines really hold between them, and what machines, copies
@@ -19819,9 +19908,6 @@ pub struct DescribeMachinesResponse {
     pub awake_memory_mib: u64,
     #[prost(uint64, tag = "4")]
     pub used_disk_bytes: u64,
-    /// The largest a machine may be here.
-    #[prost(message, optional, tag = "5")]
-    pub largest: ::core::option::Option<MachineSize>,
     /// Set until a machine can start.
     #[prost(message, optional, tag = "6")]
     pub preparing: ::core::option::Option<MachinesPreparing>,
@@ -20026,10 +20112,13 @@ pub struct CreateMachineRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<MachineSize>,
+    pub size: ::core::option::Option<SandboxSize>,
     /// The copy to start from. Absent: the plain image.
     #[prost(string, optional, tag = "3")]
     pub copy: ::core::option::Option<::prost::alloc::string::String>,
+    /// The repository it is for, to say of it from then on.
+    #[prost(string, tag = "4")]
+    pub repository: ::prost::alloc::string::String,
 }
 impl ::prost::Name for CreateMachineRequest {
     const NAME: &'static str = "CreateMachineRequest";
@@ -20062,7 +20151,7 @@ pub struct StartMachineRequest {
     pub name: ::prost::alloc::string::String,
     /// The size to have from its next start from disk on.
     #[prost(message, optional, tag = "2")]
-    pub size: ::core::option::Option<MachineSize>,
+    pub size: ::core::option::Option<SandboxSize>,
 }
 impl ::prost::Name for StartMachineRequest {
     const NAME: &'static str = "StartMachineRequest";
@@ -20348,12 +20437,12 @@ pub mod machine_service_client {
     use tonic::codegen::http::Uri;
     /// The virtual machines a person's own Linux computer holds for sandboxes.
     ///
-    /// `amux vmd`, the root service, answers it on its local socket. The
-    /// computer's daemon passes the same calls on from the person's other devices.
+    /// Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
+    /// root service. The computer's daemon passes the same calls on from the
+    /// person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
-    /// state but RunInMachine, which waits for a wake that is under way, and
-    /// SleepMachines. Errors
+    /// state but RunInMachine, which waits for a wake that is under way. Errors
     /// are NOT_FOUND where there is no such machine, RESOURCE_EXHAUSTED where
     /// another has to sleep first, FAILED_PRECONDITION where the person has to
     /// change something, and UNAVAILABLE where asking again later is enough,
@@ -20450,88 +20539,6 @@ pub mod machine_service_client {
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.MachineService", "DescribeMachines"));
             self.inner.unary(req, path, codec).await
-        }
-        pub async fn set_machine_limits(
-            &mut self,
-            request: impl tonic::IntoRequest<super::SetMachineLimitsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetMachineLimitsResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/SetMachineLimits",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "SetMachineLimits"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Ends the service and removes every machine, with all that was installed
-        /// for them. Answered once that is under way. This and SetMachineLimits are
-        /// refused where an administrator set it up.
-        pub async fn turn_off_machines(
-            &mut self,
-            request: impl tonic::IntoRequest<super::TurnOffMachinesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::TurnOffMachinesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/TurnOffMachines",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "TurnOffMachines"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Has the service go on as a newer amux, with every machine as it is. It is
-        /// taken only as a release amux signed, whoever hands it over, and answered
-        /// once it was copied and checked and starting it is under way.
-        pub async fn update_machine_service(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<
-                Message = super::UpdateMachineServiceRequest,
-            >,
-        ) -> std::result::Result<
-            tonic::Response<super::UpdateMachineServiceResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/UpdateMachineService",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.MachineService", "UpdateMachineService"),
-                );
-            self.inner.client_streaming(req, path, codec).await
         }
         /// Every machine and copy.
         pub async fn list_machines(
@@ -20631,33 +20638,6 @@ pub mod machine_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.MachineService", "StopMachine"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Puts every machine to sleep, for a computer or an amux that is about to
-        /// stop, and answers once none is on its way there. They are not waited for
-        /// to give back memory first, so more of it is written.
-        pub async fn sleep_machines(
-            &mut self,
-            request: impl tonic::IntoRequest<super::SleepMachinesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SleepMachinesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.MachineService/SleepMachines",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.MachineService", "SleepMachines"));
             self.inner.unary(req, path, codec).await
         }
         /// Says that somebody looks at a machine for as long as the call is open: it
@@ -20808,33 +20788,6 @@ pub mod machine_service_server {
             tonic::Response<super::DescribeMachinesResponse>,
             tonic::Status,
         >;
-        async fn set_machine_limits(
-            &self,
-            request: tonic::Request<super::SetMachineLimitsRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetMachineLimitsResponse>,
-            tonic::Status,
-        >;
-        /// Ends the service and removes every machine, with all that was installed
-        /// for them. Answered once that is under way. This and SetMachineLimits are
-        /// refused where an administrator set it up.
-        async fn turn_off_machines(
-            &self,
-            request: tonic::Request<super::TurnOffMachinesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::TurnOffMachinesResponse>,
-            tonic::Status,
-        >;
-        /// Has the service go on as a newer amux, with every machine as it is. It is
-        /// taken only as a release amux signed, whoever hands it over, and answered
-        /// once it was copied and checked and starting it is under way.
-        async fn update_machine_service(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::UpdateMachineServiceRequest>>,
-        ) -> std::result::Result<
-            tonic::Response<super::UpdateMachineServiceResponse>,
-            tonic::Status,
-        >;
         /// Every machine and copy.
         async fn list_machines(
             &self,
@@ -20865,16 +20818,6 @@ pub mod machine_service_server {
             request: tonic::Request<super::StopMachineRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StopMachineResponse>,
-            tonic::Status,
-        >;
-        /// Puts every machine to sleep, for a computer or an amux that is about to
-        /// stop, and answers once none is on its way there. They are not waited for
-        /// to give back memory first, so more of it is written.
-        async fn sleep_machines(
-            &self,
-            request: tonic::Request<super::SleepMachinesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SleepMachinesResponse>,
             tonic::Status,
         >;
         /// Server streaming response type for the HoldMachine method.
@@ -20926,12 +20869,12 @@ pub mod machine_service_server {
     }
     /// The virtual machines a person's own Linux computer holds for sandboxes.
     ///
-    /// `amux vmd`, the root service, answers it on its local socket. The
-    /// computer's daemon passes the same calls on from the person's other devices.
+    /// Whatever holds them answers it on its local socket: on Linux `amux vmd`, the
+    /// root service. The computer's daemon passes the same calls on from the
+    /// person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
-    /// state but RunInMachine, which waits for a wake that is under way, and
-    /// SleepMachines. Errors
+    /// state but RunInMachine, which waits for a wake that is under way. Errors
     /// are NOT_FOUND where there is no such machine, RESOURCE_EXHAUSTED where
     /// another has to sleep first, FAILED_PRECONDITION where the person has to
     /// change something, and UNAVAILABLE where asking again later is enough,
@@ -21054,150 +20997,6 @@ pub mod machine_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/SetMachineLimits" => {
-                    #[allow(non_camel_case_types)]
-                    struct SetMachineLimitsSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::UnaryService<super::SetMachineLimitsRequest>
-                    for SetMachineLimitsSvc<T> {
-                        type Response = super::SetMachineLimitsResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::SetMachineLimitsRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::set_machine_limits(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SetMachineLimitsSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/TurnOffMachines" => {
-                    #[allow(non_camel_case_types)]
-                    struct TurnOffMachinesSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::UnaryService<super::TurnOffMachinesRequest>
-                    for TurnOffMachinesSvc<T> {
-                        type Response = super::TurnOffMachinesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::TurnOffMachinesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::turn_off_machines(&inner, request)
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = TurnOffMachinesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/UpdateMachineService" => {
-                    #[allow(non_camel_case_types)]
-                    struct UpdateMachineServiceSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::ClientStreamingService<
-                        super::UpdateMachineServiceRequest,
-                    > for UpdateMachineServiceSvc<T> {
-                        type Response = super::UpdateMachineServiceResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<
-                                tonic::Streaming<super::UpdateMachineServiceRequest>,
-                            >,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::update_machine_service(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = UpdateMachineServiceSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.client_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -21367,51 +21166,6 @@ pub mod machine_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StopMachineSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.MachineService/SleepMachines" => {
-                    #[allow(non_camel_case_types)]
-                    struct SleepMachinesSvc<T: MachineService>(pub Arc<T>);
-                    impl<
-                        T: MachineService,
-                    > tonic::server::UnaryService<super::SleepMachinesRequest>
-                    for SleepMachinesSvc<T> {
-                        type Response = super::SleepMachinesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::SleepMachinesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as MachineService>::sleep_machines(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = SleepMachinesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21695,6 +21449,573 @@ pub mod machine_service_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
+/// Generated client implementations.
+#[cfg(feature = "grpc")]
+pub mod machine_admin_service_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    /// What only the computer's own daemon asks of whatever holds the machines, on
+    /// the same local socket. None of it is passed on from anywhere else.
+    #[derive(Debug, Clone)]
+    pub struct MachineAdminServiceClient<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl<T> MachineAdminServiceClient<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> MachineAdminServiceClient<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            MachineAdminServiceClient::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        /// Puts every machine to sleep, for a computer or an amux that is about to
+        /// stop, and answers once none is on its way there. They are not waited for
+        /// to give back memory first, so more of it is written.
+        pub async fn sleep_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SleepMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SleepMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/SleepMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.MachineAdminService", "SleepMachines"));
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn set_machine_limits(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetMachineLimitsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetMachineLimitsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/SetMachineLimits",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.MachineAdminService", "SetMachineLimits"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Ends the service and removes every machine, with all that was installed
+        /// for them. Answered once that is under way. This and SetMachineLimits are
+        /// refused where an administrator set it up.
+        pub async fn turn_off_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TurnOffMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/TurnOffMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.MachineAdminService", "TurnOffMachines"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        /// Has the service go on as a newer amux, with every machine as it is. It is
+        /// taken only as a release amux signed, whoever hands it over, and answered
+        /// once it was copied and checked and starting it is under way.
+        pub async fn update_machine_service(
+            &mut self,
+            request: impl tonic::IntoStreamingRequest<
+                Message = super::UpdateMachineServiceRequest,
+            >,
+        ) -> std::result::Result<
+            tonic::Response<super::UpdateMachineServiceResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/UpdateMachineService",
+            );
+            let mut req = request.into_streaming_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "amux.v1.MachineAdminService",
+                        "UpdateMachineService",
+                    ),
+                );
+            self.inner.client_streaming(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+#[cfg(feature = "grpc")]
+pub mod machine_admin_service_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with MachineAdminServiceServer.
+    #[async_trait]
+    pub trait MachineAdminService: std::marker::Send + std::marker::Sync + 'static {
+        /// Puts every machine to sleep, for a computer or an amux that is about to
+        /// stop, and answers once none is on its way there. They are not waited for
+        /// to give back memory first, so more of it is written.
+        async fn sleep_machines(
+            &self,
+            request: tonic::Request<super::SleepMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SleepMachinesResponse>,
+            tonic::Status,
+        >;
+        async fn set_machine_limits(
+            &self,
+            request: tonic::Request<super::SetMachineLimitsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetMachineLimitsResponse>,
+            tonic::Status,
+        >;
+        /// Ends the service and removes every machine, with all that was installed
+        /// for them. Answered once that is under way. This and SetMachineLimits are
+        /// refused where an administrator set it up.
+        async fn turn_off_machines(
+            &self,
+            request: tonic::Request<super::TurnOffMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        >;
+        /// Has the service go on as a newer amux, with every machine as it is. It is
+        /// taken only as a release amux signed, whoever hands it over, and answered
+        /// once it was copied and checked and starting it is under way.
+        async fn update_machine_service(
+            &self,
+            request: tonic::Request<tonic::Streaming<super::UpdateMachineServiceRequest>>,
+        ) -> std::result::Result<
+            tonic::Response<super::UpdateMachineServiceResponse>,
+            tonic::Status,
+        >;
+    }
+    /// What only the computer's own daemon asks of whatever holds the machines, on
+    /// the same local socket. None of it is passed on from anywhere else.
+    #[derive(Debug)]
+    pub struct MachineAdminServiceServer<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> MachineAdminServiceServer<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for MachineAdminServiceServer<T>
+    where
+        T: MachineAdminService,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/amux.v1.MachineAdminService/SleepMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct SleepMachinesSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::UnaryService<super::SleepMachinesRequest>
+                    for SleepMachinesSvc<T> {
+                        type Response = super::SleepMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SleepMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::sleep_machines(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SleepMachinesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineAdminService/SetMachineLimits" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetMachineLimitsSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::UnaryService<super::SetMachineLimitsRequest>
+                    for SetMachineLimitsSvc<T> {
+                        type Response = super::SetMachineLimitsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetMachineLimitsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::set_machine_limits(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetMachineLimitsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineAdminService/TurnOffMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct TurnOffMachinesSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::UnaryService<super::TurnOffMachinesRequest>
+                    for TurnOffMachinesSvc<T> {
+                        type Response = super::TurnOffMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TurnOffMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::turn_off_machines(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TurnOffMachinesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineAdminService/UpdateMachineService" => {
+                    #[allow(non_camel_case_types)]
+                    struct UpdateMachineServiceSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::ClientStreamingService<
+                        super::UpdateMachineServiceRequest,
+                    > for UpdateMachineServiceSvc<T> {
+                        type Response = super::UpdateMachineServiceResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<
+                                tonic::Streaming<super::UpdateMachineServiceRequest>,
+                            >,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::update_machine_service(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = UpdateMachineServiceSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.client_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for MachineAdminServiceServer<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "amux.v1.MachineAdminService";
+    impl<T> tonic::server::NamedService for MachineAdminServiceServer<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
 /// Everything a sandbox is told, by whichever device last started it, on the
 /// input of `amux internal sandbox apply`. It says how the sandbox should be
 /// now, so it is given at the first start and after every wake, and giving
@@ -21705,9 +22026,6 @@ pub struct SandboxConfig {
     /// identity throws that away first.
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
-    /// The machine's name at its provider.
-    #[prost(string, tag = "2")]
-    pub machine: ::prost::alloc::string::String,
     /// The devices that control it, and the sign-ins and shared files it may
     /// have. Each is kept by its own stamp, so a device that missed a removal
     /// cannot undo it by sending something newer beside it.
@@ -21727,8 +22045,9 @@ pub struct SandboxConfig {
     /// How long with nothing going on before it sleeps.
     #[prost(uint32, tag = "12")]
     pub idle_seconds: u32,
-    /// The sender's clock as it sent this: a machine's own stands still while
-    /// it sleeps.
+    /// The sender's clock as it sent this, to set the machine's own by, which
+    /// stands still while it sleeps. It never says which of two tellings is the
+    /// newer: the last to arrive is.
     #[prost(int64, tag = "13")]
     pub sent_at_ms: i64,
     /// The key the sandbox answers under. A disk without it is not this
@@ -21762,6 +22081,12 @@ pub struct SandboxConfig {
     /// sandbox then stays in the one it is in.
     #[prost(string, tag = "23")]
     pub time_zone: ::prost::alloc::string::String,
+    /// The least form of this message the sandbox's amux has to know, to do as it
+    /// says rather than leave out what it doesn't understand. One that knows less
+    /// takes nothing of it and says so, and is brought up to date first. A new
+    /// field that may not be left out raises it. Today's form is 1.
+    #[prost(uint32, tag = "24")]
+    pub needs: u32,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
     pub work: ::core::option::Option<sandbox_config::Work>,
@@ -21785,6 +22110,25 @@ impl ::prost::Name for SandboxConfig {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxConfig".into()
+    }
+}
+/// What a sandbox prints, in base64, for `amux internal sandbox whose`: a device
+/// asks it of a machine none of its person's devices knows. It is all the
+/// machine is asked, since whatever runs there could have it say more.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaysWhose {
+    /// As in `SandboxConfig`.
+    #[prost(bytes = "vec", tag = "1")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for SaysWhose {
+    const NAME: &'static str = "SaysWhose";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SaysWhose".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SaysWhose".into()
     }
 }
 /// The sandbox links to it over a line inside that computer, which no network
@@ -22926,10 +23270,12 @@ impl ::prost::Name for KeysHere {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxProviderStatus {
+    /// For a person's own computer, its host id.
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "SandboxProviderKind", tag = "2")]
     pub kind: i32,
+    /// The account as the provider names it, or the computer's name.
     #[prost(string, tag = "3")]
     pub label: ::prost::alloc::string::String,
     #[prost(enumeration = "SandboxTrouble", tag = "4")]
@@ -22945,15 +23291,12 @@ pub struct SandboxProviderStatus {
     /// the next one.
     #[prost(bool, tag = "8")]
     pub resizes: bool,
-    /// The paired host it is, for a person's own computer.
-    #[prost(bytes = "vec", tag = "9")]
-    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
     /// When the next start is to be had, where they are used up.
-    #[prost(int64, optional, tag = "10")]
+    #[prost(int64, optional, tag = "9")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// What it costs and has left, as this device last read it there; absent for
     /// a person's own computer, and with only the page until it has been read.
-    #[prost(message, optional, tag = "11")]
+    #[prost(message, optional, tag = "10")]
     pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
 impl ::prost::Name for SandboxProviderStatus {
@@ -23220,6 +23563,9 @@ pub struct ProgramSignInStatus {
     /// The host that gets the next one before this ends; empty when none does.
     #[prost(bytes = "vec", tag = "4")]
     pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// As on `SharedSignIn`.
+    #[prost(string, optional, tag = "5")]
+    pub account: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for ProgramSignInStatus {
     const NAME: &'static str = "ProgramSignInStatus";
@@ -23253,42 +23599,40 @@ pub struct SandboxStatus {
     pub said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "9")]
     pub size: ::core::option::Option<SandboxSize>,
-    /// A setup its agent proposes, while nobody has answered.
+    /// A setup its agent proposes, while nobody has answered. It would replace its
+    /// repository's `set_up`.
     #[prost(message, optional, tag = "10")]
     pub proposal: ::core::option::Option<SetUpProposal>,
-    /// What that would replace; absent where the repository is not set up.
-    #[prost(message, optional, tag = "11")]
-    pub proposal_replaces: ::core::option::Option<SetUpScript>,
     /// Who wrote the pull request it starts from, where they cannot push to the
     /// repository; empty where nobody could say.
-    #[prost(string, optional, tag = "12")]
+    #[prost(string, optional, tag = "11")]
     pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "13")]
+    #[prost(message, optional, tag = "12")]
     pub set_up_ready: ::core::option::Option<SetUpReady>,
     /// When the next start is to be had, where they are used up.
-    #[prost(int64, optional, tag = "14")]
+    #[prost(int64, optional, tag = "13")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// Since when it has been starting with nothing known to be in its way.
-    #[prost(int64, optional, tag = "15")]
+    #[prost(int64, optional, tag = "14")]
     pub starting_since_ms: ::core::option::Option<i64>,
     /// The memory its machine really holds, and the room its disk really takes,
     /// where the device that runs it says.
-    #[prost(uint64, optional, tag = "16")]
+    #[prost(uint64, optional, tag = "15")]
     pub held_memory_mib: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "17")]
+    #[prost(uint64, optional, tag = "16")]
     pub disk_bytes: ::core::option::Option<u64>,
     /// When it goes by itself; absent while it is kept.
-    #[prost(int64, optional, tag = "18")]
+    #[prost(int64, optional, tag = "17")]
     pub deletes_at_ms: ::core::option::Option<i64>,
     /// What would be lost with it, as it said last, which may be long ago.
-    #[prost(message, repeated, tag = "19")]
+    #[prost(message, repeated, tag = "18")]
     pub unpushed: ::prost::alloc::vec::Vec<UnpushedWork>,
     /// Since when it is awake with nothing to do; absent while it works or
     /// sleeps.
-    #[prost(int64, optional, tag = "20")]
+    #[prost(int64, optional, tag = "19")]
     pub idle_since_ms: ::core::option::Option<i64>,
     /// The plan that has no machine of its size, where it was refused for that.
-    #[prost(message, optional, tag = "21")]
+    #[prost(message, optional, tag = "20")]
     pub plan: ::core::option::Option<SandboxPlan>,
 }
 impl ::prost::Name for SandboxStatus {
@@ -23324,7 +23668,7 @@ pub struct UnknownMachine {
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
-    /// Whose work is on it; empty where the machine has not said.
+    /// The repository it was made for; empty where its provider kept no note.
     #[prost(string, tag = "3")]
     pub repository: ::prost::alloc::string::String,
     /// Absent where the provider does not say.
@@ -23497,14 +23841,14 @@ impl ::prost::Name for WantAwakeRequest {
         "type.googleapis.com/amux.v1.WantAwakeRequest".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+/// What came of wanting it: never how it stood before, which the list of
+/// sandboxes may still say.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WantAwakeResponse {
     #[prost(enumeration = "SandboxPower", tag = "1")]
     pub power: i32,
     #[prost(enumeration = "SandboxTrouble", tag = "2")]
     pub trouble: i32,
-    #[prost(string, tag = "3")]
-    pub said: ::prost::alloc::string::String,
 }
 impl ::prost::Name for WantAwakeResponse {
     const NAME: &'static str = "WantAwakeResponse";

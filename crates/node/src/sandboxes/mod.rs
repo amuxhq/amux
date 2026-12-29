@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
-use prost::Message as _;
 use sandbox_core::device::{Heard, Trouble};
 use sandbox_core::provider::Plan;
 use sandbox_core::slots::Slots;
@@ -30,13 +29,16 @@ use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use wire::{
     ErrorCode, SandboxPower, SandboxProviderKind, SandboxState, SandboxTrouble, SharedDevice,
-    SharedSandbox,
 };
 
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::shared::SharedError;
+use crate::shared::devices::devices;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{SANDBOX, SetUpAt, entries, is_deleted, sandboxes};
+use crate::shared::sandboxes::{
+    FILED, MACHINE, SAID, SANDBOX, Sandbox, SetUpAt, entries, is_deleted, sandbox, sandboxes,
+};
 use crate::{HostId, pairing};
 
 mod asked;
@@ -56,7 +58,7 @@ mod unmade;
 
 pub(crate) use asked::preview_delete;
 pub(crate) use chat::fetch;
-pub(crate) use unmade::answer;
+pub(crate) use unmade::{answer, went};
 
 /// How one stands, as whoever waits for it is told.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -137,6 +139,9 @@ pub(crate) struct Unit {
     standing: watch::Sender<Standing>,
     /// It is being restarted on a bigger machine.
     resizing: AtomicBool,
+    /// The amux in it was too old for what it is told, and the newest is there
+    /// since.
+    is_updated: AtomicBool,
     /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
     moved: watch::Sender<()>,
 }
@@ -381,6 +386,7 @@ impl ProfileRuntime {
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
                     resizing: AtomicBool::new(false),
+                    is_updated: AtomicBool::new(false),
                     moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());
@@ -397,9 +403,15 @@ impl ProfileRuntime {
     /// Trusts the sandboxes in the list, and none that was deleted.
     async fn trust_sandboxes(&self) {
         let Some(edge) = self.edge() else { return };
-        let listed: BTreeMap<HostId, SharedSandbox> =
+        let listed: BTreeMap<HostId, Sandbox> =
             self.shared().read(|list| sandboxes(list).collect());
-        for (id, sandbox) in &listed {
+        for (
+            id,
+            Sandbox {
+                started: sandbox, ..
+            },
+        ) in &listed
+        {
             let device = SharedDevice {
                 platform: wire::Platform::Linux as i32,
                 name: self.runs_on(&sandbox.sandbox_provider_id),
@@ -436,18 +448,38 @@ impl ProfileRuntime {
         self.shared().read(|list| is_deleted(list, id))
     }
 
-    /// The sandbox `id`'s entry, from the list.
-    pub(crate) fn shared_sandbox(&self, id: HostId) -> Option<SharedSandbox> {
-        let name = format!("{SANDBOX}{id}");
-        self.shared()
-            .read(|list| SharedSandbox::decode(list.get(&name)?).ok())
+    /// The sandbox `id`, from the list.
+    pub(crate) fn shared_sandbox(&self, id: HostId) -> Option<Sandbox> {
+        self.shared().read(|list| sandbox(list, id))
     }
 
-    fn keep_sandbox(&self, id: HostId, sandbox: &SharedSandbox) -> Result<(), wire::Error> {
+    /// Changes what the name under `of` has of the sandbox `id`, unless that
+    /// was deleted.
+    fn revise_sandbox<M>(
+        &self,
+        of: &str,
+        id: HostId,
+        change: impl FnOnce(&mut M),
+    ) -> Result<(), wire::Error>
+    where
+        M: prost::Message + Default + Clone + PartialEq,
+    {
+        let is_there = |list: &List| sandbox(list, id).is_some() && !is_deleted(list, id);
         self.shared()
-            .set(&format!("{SANDBOX}{id}"), sandbox.encode_to_vec())
+            .revise(&format!("{of}{id}"), |held, list| {
+                if is_there(list) {
+                    change(held);
+                }
+            })
             .map(drop)
             .map_err(|error| error.to_wire())
+    }
+
+    /// Takes the sandbox `id` off the list, once its machine is gone.
+    pub(crate) fn forget_sandbox(&self, id: HostId) -> Result<(), SharedError> {
+        let of = [MACHINE, FILED, SAID, SANDBOX];
+        let gone = of.map(|of| (format!("{of}{id}"), None));
+        self.shared().change_all(|_| gone.into()).map(drop)
     }
 
     /// What opens the account a sandbox is on, and how its machines are
@@ -456,32 +488,34 @@ impl ProfileRuntime {
         self: &Arc<Self>,
         sandbox_provider_id: &[u8],
     ) -> Option<(Arc<dyn SandboxProvider>, String)> {
-        let find = |list: &List| {
-            connected(list)
-                .find(|(id, _)| id.as_bytes() == sandbox_provider_id)
-                .map(|(_, account)| account)
-        };
-        let account = self.shared().read(find)?;
-        Some((self.open_account(&account)?, account.mark))
+        let (id, account) = self.connected_as(sandbox_provider_id)?;
+        Some((self.open_account(id, &account)?, account.mark))
+    }
+
+    fn connected_as(
+        &self,
+        sandbox_provider_id: &[u8],
+    ) -> Option<(uuid::Uuid, wire::SharedSandboxProvider)> {
+        self.shared()
+            .read(|list| connected(list).find(|(id, _)| id.as_bytes() == sandbox_provider_id))
     }
 
     /// What a sandbox runs on, as a person says it, which is the name its host
     /// goes by: its chats have names of their own.
     fn runs_on(&self, sandbox_provider_id: &[u8]) -> String {
-        let account = self.shared().read(|list| {
-            connected(list)
-                .find(|(id, _)| id.as_bytes() == sandbox_provider_id)
-                .map(|(_, account)| account)
-        });
-        match account {
-            Some(computer) if computer.kind() == SandboxProviderKind::Device => computer.label,
-            account => match account.map(|account| account.kind()) {
-                Some(SandboxProviderKind::Boat) => "boat",
-                Some(SandboxProviderKind::Sprites) => "Fly Sprites",
-                Some(SandboxProviderKind::E2b) => "E2B",
-                _ => "Sandbox",
+        let account = self.connected_as(sandbox_provider_id);
+        match account.map(|(id, account)| (id, account.kind())) {
+            Some((id, SandboxProviderKind::Device)) if id == self.host() => {
+                self.edge().map(|edge| edge.host_name()).unwrap_or_default()
             }
-            .to_owned(),
+            Some((id, SandboxProviderKind::Device)) => self.shared().read(|list| {
+                let device = devices(list).into_iter().find(|(host, _)| *host == id);
+                device.map_or_else(|| self.host_name(id), |(_, device)| device.name)
+            }),
+            Some((_, SandboxProviderKind::Boat)) => "boat".to_owned(),
+            Some((_, SandboxProviderKind::Sprites)) => "Fly Sprites".to_owned(),
+            Some((_, SandboxProviderKind::E2b)) => "E2B".to_owned(),
+            _ => "Sandbox".to_owned(),
         }
     }
 

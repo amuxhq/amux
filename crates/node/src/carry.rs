@@ -40,7 +40,8 @@
 //! when it arrives twice than once. Lost is an answer whose link failed under
 //! it; from a sandbox, which may be stopped with its link still up, also one
 //! that has not begun within the limit. Any other is left to its caller, who
-//! is told that it may have arrived.
+//! is told that it may have arrived. But a sandbox goes with its last chat, and
+//! may be gone before it has answered that it deleted that: then it did.
 //!
 //! It deals only in plain HTTP requests and responses with streaming
 //! bodies: a link failure is told by the response body ending in an error,
@@ -106,6 +107,16 @@ pub(crate) trait Reach: Send + Sync + 'static {
     ) -> BoxFuture<'_, ControlFlow<http::Response<Body>, http::Request<Body>>> {
         Box::pin(async { ControlFlow::Continue(request) })
     }
+
+    /// Answers `request` here, whose own answer was lost, where that is
+    /// because `host` was a sandbox and did what was asked by going.
+    fn went(
+        &self,
+        _: HostId,
+        _: http::Request<Body>,
+    ) -> BoxFuture<'_, Option<http::Response<Body>>> {
+        Box::pin(async { None })
+    }
 }
 
 impl Reach for Weak<ProfileRuntime> {
@@ -144,6 +155,14 @@ impl Reach for Weak<ProfileRuntime> {
         request: http::Request<Body>,
     ) -> BoxFuture<'_, ControlFlow<http::Response<Body>, http::Request<Body>>> {
         Box::pin(crate::sandboxes::answer(self, host, request))
+    }
+
+    fn went(
+        &self,
+        host: HostId,
+        request: http::Request<Body>,
+    ) -> BoxFuture<'_, Option<http::Response<Body>>> {
+        Box::pin(crate::sandboxes::went(self, host, request))
     }
 }
 
@@ -298,6 +317,13 @@ impl Carrier {
             drop(want);
             tokio::time::sleep(APART).await;
         };
+        if let (Some(Err(_)) | None, Some(kept)) = (&answer, &kept) {
+            let request = http::Request::from_parts(parts, kept.body());
+            if let Some(answer) = self.reach.went(host, request).await {
+                line.end(CarriedOutcome::Answered, tonic::Code::Ok);
+                return answer;
+            }
+        }
         if let Some(kept) = &kept {
             kept.answered();
         }

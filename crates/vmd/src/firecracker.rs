@@ -193,6 +193,7 @@ mod tests {
         let made = Made {
             number: 1,
             copy: None,
+            repository: String::new(),
             asked: SIZE,
             size: SIZE,
             at_ms: 0,

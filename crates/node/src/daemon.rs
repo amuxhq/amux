@@ -1181,9 +1181,9 @@ impl Daemon {
         // Last, as it may take all the time there is. Nothing of this daemon
         // is left that would wake one.
         let sandboxes = self.installation.launch.lock().unwrap().held_here.take();
-        if for_good && let Some(places) = sandboxes {
+        if for_good && let Some(paths) = sandboxes {
             stop_step("putting this device's sandboxes to sleep");
-            crate::held_here::sleep_all(&places).await;
+            crate::held_here::sleep_all(&paths).await;
         }
         // Said while the lock is still held: whoever waits for the lock to
         // free reads a log that already ends here.

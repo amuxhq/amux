@@ -181,6 +181,8 @@ pub struct Face {
     page: Option<PageAt>,
     /// The page something is asked over, to go back to where it was.
     under: Option<PageAt>,
+    /// Where the person was on each page they left, to go back there.
+    left: Vec<(PageOf, doc::Stop)>,
     pub(crate) files: files::FilesFace,
     /// Where the tool beside the chat was drawn, and which it is: the wheel
     /// over it, and paging while it has the keys, scroll it.
@@ -210,6 +212,8 @@ struct PageAt {
     /// The person walked, so nothing but them moves it: what is asked over a
     /// page may be drawn before what it is for is known.
     walked: bool,
+    /// Where they were when they last left it, until it is there to go to.
+    back_to: Option<doc::Stop>,
     top: usize,
     part: Part,
     /// What a letter or digit presses there.
@@ -232,6 +236,8 @@ struct Part {
 #[derive(Clone, Debug, PartialEq)]
 enum PageOf {
     Page(app_core::Page),
+    /// A page opened from the one about sandboxes, by its title.
+    OfSandboxes(String),
     Devices,
     /// What a chat's agent asks, by the ask's key.
     Ask(ChatId, String),
@@ -362,6 +368,7 @@ impl Face {
             said: None,
             page: None,
             under: None,
+            left: Vec::new(),
             files: files::FilesFace::default(),
             tool_at: None,
             tool_cells: None,
@@ -871,6 +878,7 @@ impl Face {
             page.walk = page.walk.map(|at| page.walks.go(at, way)).or(Some(0));
             page.walk = page.walk.filter(|_| !page.stops.is_empty());
             page.walked = true;
+            page.back_to = None;
             return Some(Vec::new());
         }
         match key.code {
@@ -1649,7 +1657,18 @@ impl Face {
                     .and_then(|setup| setup.step.as_ref());
                 Some(PageOf::Setup(step.map(|step| step.step)))
             }
-            app_term::At::Page(page) => Some(PageOf::Page(*page)),
+            app_term::At::Page(page) => {
+                let sandboxes = self.screen.pages.sandboxes.as_ref();
+                let inside = sandboxes.filter(|_| *page == app_core::Page::Sandboxes);
+                let inside = inside.and_then(|page| {
+                    let repository = page.repository_page.as_ref().map(|at| &at.name);
+                    repository.or(page.personal_page.as_ref().map(|at| &at.title))
+                });
+                Some(match inside {
+                    Some(title) => PageOf::OfSandboxes(title.clone()),
+                    None => PageOf::Page(*page),
+                })
+            }
             app_term::At::Home if self.screen.pages.devices.is_some() => Some(PageOf::Devices),
             _ => None,
         };
@@ -1659,7 +1678,7 @@ impl Face {
             return out;
         }
         if !matches!(self.screen.frame.at, app_term::At::Chat(_)) {
-            self.page = None;
+            self.leave_page();
         }
         match self.screen.frame.at.clone() {
             app_term::At::Home | app_term::At::Page(_) => {
@@ -1690,6 +1709,22 @@ impl Face {
         out
     }
 
+    /// Notes where the person was on the page they leave, if it is one they
+    /// go back to.
+    fn leave_page(&mut self) -> Option<PageAt> {
+        let page = self.page.take()?;
+        if matches!(
+            page.of,
+            PageOf::Page(_) | PageOf::OfSandboxes(_) | PageOf::Devices
+        ) {
+            self.left.retain(|(of, _)| *of != page.of);
+            let was = page.walk.and_then(|at| page.stops.get(at)).cloned();
+            let was = was.or(page.back_to.clone());
+            self.left.extend(was.map(|was| (page.of.clone(), was)));
+        }
+        Some(page)
+    }
+
     /// A page that is a list of things to read and press, scrolled to keep
     /// the one walked to in sight, with its keys along the bottom.
     fn draw_page(
@@ -1704,7 +1739,7 @@ impl Face {
         let width = usize::from(area.width);
         let fresh = self.page.as_ref().map(|page| &page.of) != Some(&of);
         if fresh {
-            let left = self.page.take();
+            let left = self.leave_page();
             if !matches!(of, PageOf::Sheet(_)) {
                 self.page = self.under.take().filter(|under| under.of == of);
             } else if !left
@@ -1713,8 +1748,11 @@ impl Face {
             {
                 self.under = left;
             }
+            let left = self.left.iter().find(|(left, _)| *left == of);
+            let back_to = left.map(|(_, stop)| stop.clone());
             self.page.get_or_insert_with(|| PageAt {
                 of: of.clone(),
+                back_to,
                 stops: Vec::new(),
                 walks: doc::Walks::default(),
                 walk: None,
@@ -1758,7 +1796,7 @@ impl Face {
                     accounts::draw(&mut doc, view, &fields);
                 }
             }
-            PageOf::Page(app_core::Page::Sandboxes) => {
+            PageOf::Page(app_core::Page::Sandboxes) | PageOf::OfSandboxes(_) => {
                 if let Some(page) = &pages.sandboxes {
                     sandboxes::page(&mut doc, page);
                 }
@@ -1817,6 +1855,12 @@ impl Face {
         // above it, as an ask to pair does.
         if let Some(was) = was {
             page.walk = stops.iter().position(|stop| stop.is(was));
+        }
+        if page.walk.is_none()
+            && let Some(back_to) = &page.back_to
+        {
+            page.walk = stops.iter().position(|stop| stop.is(back_to));
+            page.back_to.take_if(|_| page.walk.is_some());
         }
         let setup = matches!(of, PageOf::Setup(_));
         let asked_over = matches!(of, PageOf::Sheet(_) | PageOf::Secret(_));

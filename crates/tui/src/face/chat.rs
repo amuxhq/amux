@@ -1795,6 +1795,7 @@ fn draw_ask(
     if fresh {
         face.page = Some(super::PageAt {
             of,
+            back_to: None,
             stops: Vec::new(),
             walks: super::doc::Walks::default(),
             walk: None,

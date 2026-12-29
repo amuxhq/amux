@@ -82,6 +82,17 @@ size. A sandbox with no machine yet takes the size its repository has now, and
 so does one refused a restart at its size; either then starts at once. Until
 there is a machine, deleting or settling the chat is answered by the device it
 is asked on (`node/src/sandboxes/unmade.rs`), and a settled one is not started.
+A plan that holds no more machines, as Fly's Free plan does with three, is told
+the same way: those the account has still start.
+
+**A sandbox with no machine can run elsewhere** (`RunElsewhere`): its entry on
+the list names another provider from then on, and whichever device wants it
+starts it there. One that has a machine stays with its files.
+
+**A computer that is offline refuses, as for any other agent there.** Nothing
+wakes a sandbox on it, so a message stays in the box, a tool waits for nothing
+and no new sandbox can be started there: `app-core` says so of a sandbox by the
+name of its computer, and the device refuses `StartTask`.
 
 **A chat is settled even when its sandbox can't be started.** The device it is
 asked on wants the sandbox up, and where anything stands in the way files the
@@ -495,6 +506,11 @@ Machines are named `amux-<mark>-<sandbox>-<random>`. The mark is the person's
 in that account. Anything without it is somebody else's and is left alone.
 
 ## The providers
+
+A new sandbox runs where the last one of its repository did, else where the last
+one of any did. The daemon decides it (`usual_provider` in
+`node::shared::sandboxes`) and says so to every app, so that one started from a
+shell or by an agent runs where one started in an app would.
 
 What differs between them is data (`provider::Facts`), so the deciding has no
 special cases and names no provider.

@@ -205,6 +205,8 @@ pub enum FleetMsg {
     SetUps(BTreeMap<AgentKey, SetUpProposed>),
     /// Why the agents in a sandbox cannot start, by sandbox.
     Stopped(BTreeMap<Vec<u8>, Stopped>),
+    /// The person's own computer a sandbox runs on, by sandbox.
+    RunOn(BTreeMap<Vec<u8>, Vec<u8>>),
 }
 
 /// Why the agents in a sandbox cannot start.
@@ -308,6 +310,7 @@ pub struct FleetState {
     untold_seen: BTreeSet<AgentKey>,
     set_ups: BTreeMap<AgentKey, SetUpProposed>,
     stopped: BTreeMap<Vec<u8>, Stopped>,
+    run_on: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 
 impl FleetState {
@@ -355,7 +358,13 @@ impl FleetState {
     /// provider is, as every other there: its agents' titles tell them apart.
     pub fn device_name(&self, host: &HostEntry) -> String {
         if host.is_sandbox() {
-            return host.name().to_owned();
+            let on = self.run_on.get(host.host_id());
+            let here = self.here().filter(|here| {
+                let on = on.map(Vec::as_slice);
+                on == Some(here.host_id())
+            });
+            let this = here.and_then(|here| here.platform().this());
+            return this.map_or(host.name(), |this| this.name).to_owned();
         }
         let others = self.hosts().filter(|other| {
             other.host_id() != host.host_id()
@@ -569,6 +578,12 @@ impl FleetState {
                 let agents = self.agents.keys();
                 changed.extend(agents.filter(|at| differs(at.host.as_ref())).cloned());
                 self.stopped = stopped;
+            }
+            FleetMsg::RunOn(run_on) => {
+                let differs = |host: &[u8]| self.run_on.get(host) != run_on.get(host);
+                let agents = self.agents.keys();
+                changed.extend(agents.filter(|at| differs(at.host.as_ref())).cloned());
+                self.run_on = run_on;
             }
             FleetMsg::DropClose(agent) => {
                 if self.held_closes.remove(&agent) {

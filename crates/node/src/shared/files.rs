@@ -293,7 +293,6 @@ impl ProfileRuntime {
         };
         let found = os::task::aside(move || FindFilesResponse {
             files: find(&root),
-            has_script: root.join(".agents/setup").is_file(),
             root: root.to_string_lossy().into_owned(),
         });
         Ok(found.await.unwrap_or_default())

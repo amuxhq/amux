@@ -59,6 +59,8 @@ pub struct GitFacts {
     /// upstream, the uncommitted work. None without a base or a commit, or
     /// when the branch shares no history with it.
     pub on_branch: Option<ChangeTotals>,
+    /// Whether origin has a branch of this name too.
+    pub pushed: bool,
     /// Where origin points, as [`remote_identity`] writes it; None without
     /// an origin.
     pub remote: Option<String>,
@@ -390,6 +392,14 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         },
         _ => None,
     };
+    let pushed = match (&branch, &remote) {
+        (Some(branch), Some(_)) => {
+            let there = format!("refs/remotes/origin/{branch}");
+            let found = answer(cwd, &["rev-parse", "--verify", "--quiet", &there]).await?;
+            found.is_some()
+        }
+        _ => false,
+    };
     let remote = remote
         .map(|url| remote_identity(&url))
         .filter(|remote| !remote.is_empty());
@@ -398,6 +408,7 @@ pub async fn facts(cwd: &Path, recorded_base: Option<&str>) -> Result<Option<Git
         base_branch,
         uncommitted,
         on_branch,
+        pushed,
         remote,
     }))
 }

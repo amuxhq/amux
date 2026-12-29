@@ -658,7 +658,7 @@ impl At<'_> {
         let id = FieldId::Ask(self.chat.clone(), self.asks.card.key.clone(), field);
         let enter = enter.ready().map(|act| TermIntent::Act(act.clone()));
         match secret {
-            true => self.fields.secret(&mut self.doc, id, enter),
+            true => self.fields.secret(&mut self.doc, id, "", enter),
             false => self.fields.put(&mut self.doc, id, placeholder, enter),
         }
     }

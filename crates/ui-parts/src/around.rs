@@ -132,7 +132,7 @@ fn exited(exit: &AgentExit) -> Option<String> {
 fn out_of_reach(device: Option<&str>, why: AwayReason, here: &str) -> String {
     let device = device.map_or("Its device", said::device);
     match why {
-        AwayReason::Offline => format!("{device} can’t be reached."),
+        AwayReason::Offline => format!("{device} is offline."),
         AwayReason::RelayNeedsPro => {
             format!("{device} is reached only through the relay, which needs Pro.")
         }

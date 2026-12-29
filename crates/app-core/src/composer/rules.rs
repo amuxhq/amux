@@ -1,6 +1,6 @@
 use ui_state::{
     Composer as Mode, InputOutcome, InputState, InputWhat, ItemClass, PhaseView, Refusal,
-    RefusalReason, SessionState,
+    RefusalReason, SessionState, Waiting,
 };
 use wire::{Input, PromptInput, PromptSubmission, SendQueuedNow, WithdrawQueued};
 
@@ -142,7 +142,10 @@ impl Composer {
             return;
         }
         self.typed = Some(cx.now);
-        if matches!(act, MessageAct::Quote { .. } | MessageAct::Refer { .. }) {
+        if matches!(
+            act,
+            MessageAct::Quote { .. } | MessageAct::Refer { .. } | MessageAct::After(_)
+        ) {
             news.push(ComposerNews::TakeKeys);
         }
         let images = cx
@@ -191,6 +194,7 @@ impl Composer {
         Offer::Disabled(match self.mode(chat, told) {
             None | Some(Mode::Native { .. } | Mode::Ended) => return Offer::Hidden,
             Some(Mode::Waiting(waiting)) => Why::NotCurrent(waiting),
+            Some(_) if around.offline.is_some() => Why::NotCurrent(Waiting::Detached),
             Some(Mode::Send | Mode::Resume) if self.restarting.is_some() => Why::Starting,
             Some(Mode::Send | Mode::Resume) if self.commanding.is_some() => Why::Working,
             Some(Mode::Send | Mode::Resume) if !self.has_message(around) => Why::NothingWritten,

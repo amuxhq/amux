@@ -28,7 +28,7 @@ pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool, here
                 AwayReason::DeviceRevoked => format!("{host} unpaired {}", here),
                 AwayReason::DeviceSignedOut => capital(&format!("{} is signed out", here)),
                 AwayReason::Offline | AwayReason::RelayNeedsPro => {
-                    format!("{host} is out of reach")
+                    format!("{host} is offline")
                 }
             }
         }
@@ -249,7 +249,7 @@ mod tests {
         let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true, "this Mac");
         let kept = [
             (ComposerWait::CatchingUp, "Catching up"),
-            (away(AwayReason::Offline, None), "studio is out of reach"),
+            (away(AwayReason::Offline, None), "studio is offline"),
             (
                 away(AwayReason::DeviceRevoked, Some("attic")),
                 "attic unpaired this Mac",

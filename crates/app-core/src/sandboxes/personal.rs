@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::text::{SharedText, Writing};
 use super::view::{Amount, FileTick, SizeChoice};
-use super::{Known, Sandboxes, SandboxesAct, ready, words};
+use super::{Known, Sandboxes, SandboxesAct, Sent, ready, words};
 use crate::kit::{Asked, Cx, Failure, Given, Outcome, ProfileId};
 use crate::{Button, Offer, Why};
 
@@ -196,6 +196,13 @@ impl Importing {
         any.then_some(request)
     }
 
+    /// What would be copied, in short.
+    pub(crate) fn comes_to(&self) -> Option<String> {
+        let request = self.request()?;
+        let is_told = !request.text.is_empty();
+        Some(words::told_and_skills(is_told, request.skills.len()))
+    }
+
     pub(super) fn send(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
         if let Some(request) = self.request().filter(|_| self.sending.is_none()) {
             self.failed = None;
@@ -273,7 +280,27 @@ impl Importing {
     }
 }
 
+impl Known<'_> {
+    /// Whether amux holds any of it.
+    pub(crate) fn has_personal(self) -> bool {
+        let held = self.said.personal.as_ref();
+        held.is_some_and(|held| held.has_instructions || !held.skills.is_empty())
+    }
+}
+
 impl Sandboxes {
+    /// Copies what was found on this computer, with nothing asked over it.
+    pub(crate) fn copy_personal(
+        &mut self,
+        profile: &ProfileId,
+        request: wire::ImportPersonalRequest,
+        cx: &mut Cx<'_>,
+    ) {
+        let sent = Sent::Personal(cx.profile(profile).change(request));
+        let not_done = format!("{} weren’t copied.", words::PERSONAL);
+        self.goes(SandboxesAct::ImportPersonal, not_done, sent);
+    }
+
     /// Whether the page is open, over the one about sandboxes.
     pub fn personal_open(&self) -> bool {
         self.personal_open

@@ -120,6 +120,7 @@ impl Install {
                     name: record.name,
                     email: record.email,
                     picture: record.picture,
+                    trial_days: record.trial_days,
                 }),
                 cloud: self.cloud.standing(account),
             })

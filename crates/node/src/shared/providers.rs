@@ -88,18 +88,6 @@ impl fmt::Debug for Accounts {
     }
 }
 
-/// The page a person makes a key on; none for what is not opened with one.
-/// boat's narrowest kind of key, "ci", is enough: it deletes only what it
-/// made.
-pub fn key_page(kind: Kind) -> Option<&'static str> {
-    match kind {
-        Kind::Boat => Some("https://boat.dev/dashboard?tab=api-keys"),
-        Kind::Sprites => Some("https://fly.io/dashboard/personal/sprites/tokens"),
-        Kind::E2b => Some("https://console.e2b.dev/?tab=keys"),
-        Kind::Device | Kind::Unspecified => None,
-    }
-}
-
 /// What sandboxes can run on, by id. A computer its person took off their
 /// devices is none, though it still holds what is on it: it is one again once
 /// it is theirs again.
@@ -144,7 +132,7 @@ impl ProfileRuntime {
         kind: Kind,
         keys: Answers,
     ) -> Result<impl Stream<Item = Event> + Send + use<>, wire::Error> {
-        let page = key_page(kind).ok_or_else(|| {
+        let cloud = wire::clouds::cloud(kind).ok_or_else(|| {
             wire_error(
                 ErrorCode::InvalidArgument,
                 "that is not an account opened with a key",
@@ -162,7 +150,7 @@ impl ProfileRuntime {
                 }
             }
         });
-        let page = Event::KeyPage(page.to_owned());
+        let page = Event::KeyPage(cloud.key_page.to_owned());
         Ok(futures_util::stream::iter([page]).chain(answers))
     }
 

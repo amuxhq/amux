@@ -17,6 +17,11 @@ load("@toolchains//:nix.bzl", "nix_toolchain")
         "justfile",
         "sandbox/image.txt",
         "sandbox/install.sh",
+        "sandbox/mac-image.txt",
+        "sandbox/machine/amux-run",
+        "sandbox/machine/amux-run.socket",
+        "sandbox/machine/amux-run@.service",
+        "sandbox/machine/fit-out.sh",
         "tests/stories.json",
     ]
 ]

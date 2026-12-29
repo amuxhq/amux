@@ -25,6 +25,15 @@ pub use server::{
 /// The sandbox image this amux starts machines from, named by its digest so
 /// that it never changes. None until one is published.
 pub fn image() -> Option<&'static str> {
-    let name = include_str!("../../../sandbox/image.txt").trim();
-    (!name.is_empty()).then_some(name)
+    named(include_str!("../../../sandbox/image.txt"))
+}
+
+/// What a Mac starts machines from: the disk and kernel made of that image for
+/// ARM, as a Mac can't make them itself.
+pub fn mac_image() -> Option<&'static str> {
+    named(include_str!("../../../sandbox/mac-image.txt"))
+}
+
+fn named(file: &str) -> Option<&str> {
+    Some(file.trim()).filter(|name| !name.is_empty())
 }

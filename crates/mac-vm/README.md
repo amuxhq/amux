@@ -39,7 +39,8 @@ pid              which process it is
 ## Trying it
 
 A program has to be signed with the right to run machines before macOS lets
-it. `sandbox/mac/build-image.py` makes an image to start.
+it. [Sandboxes on a Mac](../../docs/MAC_SANDBOXES.md#trying-it-on-a-mac) says where to
+get a disk and a kernel.
 
 ```sh
 scripts/buck2 build //crates/mac-vm:mac-vm-bin --out /tmp/mac-vm

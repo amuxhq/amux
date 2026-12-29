@@ -62,7 +62,7 @@ cp /build/install.sh /build/check.sh /disk/tmp/
 echo "STEP installing"
 KERNEL=linux-image-virtual chroot /disk bash /tmp/install.sh > /tmp/install.log 2>&1 || { tail -40 /tmp/install.log; false; }
 : > /disk/etc/machine-id; rm -f /disk/var/lib/dbus/machine-id
-/build/amux internal fit-out /disk
+sh /build/machine/fit-out.sh /disk mac
 echo "STEP checking"
 chroot /disk bash /tmp/check.sh
 rm -f /disk/tmp/*.sh /disk/tmp/got
@@ -167,6 +167,7 @@ def main() -> None:
     shutil.copy(asked.amux, build / "amux")
     for script in ["install.sh", "check.sh"]:
         shutil.copy(ROOT / "sandbox" / script, build)
+    shutil.copytree(ROOT / "sandbox/machine", build / "machine")
     now = subprocess.run(["date", "+%s"], capture_output=True, text=True, check=True).stdout
     (build / "now").write_text(now)
     start = folder / "root/init"

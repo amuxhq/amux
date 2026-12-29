@@ -1,22 +1,26 @@
-//! Turning the sandbox image, an ordinary container image in a public
-//! registry, into a disk that boots and a kernel for Firecracker.
+//! Getting the disk and the kernel that machines start from. For a Linux server
+//! they are made here, from the sandbox image, an ordinary container image in a
+//! public registry. For a Mac, which can't, that is done once for all Macs
+//! (`sandbox/disk.sh`), and the registry has what came of it.
 //!
 //! ```text
 //! images/<digest>/disk, kernel
 //! ```
 
 use std::fs::{self, File};
-use std::io::Read as _;
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use os::fs::{create_symlink, sync_dir};
+use os::fs::sync_dir;
+use reqwest::StatusCode;
+use reqwest::header::RANGE;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt as _;
 
-use crate::guest;
 use crate::host::command;
 use crate::machine::clear;
 use crate::setup::set_mode;
@@ -27,12 +31,6 @@ const KINDS: &str = "application/vnd.oci.image.index.v1+json, \
     application/vnd.oci.image.manifest.v1+json, \
     application/vnd.docker.distribution.manifest.list.v2+json, \
     application/vnd.docker.distribution.manifest.v2+json";
-
-/// What a disk is mounted as inside: its own, and the one amux and the
-/// agents are on.
-const FSTAB: &str = "/dev/vda / ext4 defaults,discard 0 1
-LABEL=amux-tools /opt/amux ext4 ro,nofail 0 0
-";
 
 /// `host/path:tag` or `host/path@sha256:…`.
 struct Name<'a> {
@@ -58,7 +56,11 @@ impl<'a> Name<'a> {
     }
 
     fn url(&self, kind: &str, version: &str) -> String {
-        format!("https://{}/v2/{}/{kind}/{version}", self.host, self.path)
+        // As every program that knows registries has it: one on this computer
+        // has no certificate.
+        let is_here = ["localhost", "127.0.0.1"].contains(&self.host.split(':').next().unwrap());
+        let scheme = if is_here { "http" } else { "https" };
+        format!("{scheme}://{}/v2/{}/{kind}/{version}", self.host, self.path)
     }
 }
 
@@ -68,21 +70,38 @@ struct Registry<'a> {
     token: Option<String>,
 }
 
-impl Registry<'_> {
-    async fn get(&self, url: &str) -> Result<reqwest::Response> {
-        let mut request = self.client.get(url).header("Accept", KINDS);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
+impl<'a> Registry<'a> {
+    fn of(name: &'a str) -> Result<Self> {
+        Ok(Registry {
+            name: Name::parse(name)?,
+            client: client()?,
+            token: None,
+        })
+    }
+
+    fn get(&self, url: &str) -> reqwest::RequestBuilder {
+        let request = self.client.get(url).header("Accept", KINDS);
+        match &self.token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
         }
-        Ok(request.send().await?)
+    }
+
+    /// Downloads one part of an image to `file`.
+    async fn part(&self, layer: &Value, file: &Path, received: impl Fn(u64)) -> Result<()> {
+        let digest = layer["digest"].as_str().context("no digest")?;
+        let hash = digest.strip_prefix("sha256:").context("no hash")?;
+        let from = self.get(&self.name.url("blobs", digest));
+        download::<Sha256>(from, file, |bytes| hex(bytes) == hash, received).await
     }
 
     /// Public registries hand anyone a token to read with.
     async fn sign_in(&mut self) -> Result<()> {
         let answer = self
             .get(&self.name.url("manifests", self.name.version))
+            .send()
             .await?;
-        if answer.status() != reqwest::StatusCode::UNAUTHORIZED {
+        if answer.status() != StatusCode::UNAUTHORIZED {
             return Ok(());
         }
         let asks = answer
@@ -114,7 +133,8 @@ impl Registry<'_> {
     }
 
     async fn manifest(&self, version: &str) -> Result<(String, Value)> {
-        let answer = self.get(&self.name.url("manifests", version)).await?;
+        let url = self.name.url("manifests", version);
+        let answer = self.get(&url).send().await?;
         let bytes = answer.error_for_status()?.bytes().await?;
         let digest = format!("sha256:{}", hex(&Sha256::digest(&bytes)));
         if version.starts_with("sha256:") && version != digest {
@@ -128,11 +148,7 @@ impl Registry<'_> {
 /// folder. `downloaded` hears how much of it is here, in percent, and nothing
 /// while it isn't downloading.
 pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) -> Result<PathBuf> {
-    let mut registry = Registry {
-        name: Name::parse(name)?,
-        client: tls::https().build()?,
-        token: None,
-    };
+    let mut registry = Registry::of(name)?;
     if let Some(digest) = registry.name.version.strip_prefix("sha256:") {
         let dir = images.join(digest);
         if dir.exists() {
@@ -161,28 +177,12 @@ pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) 
     let root = new.join("root");
     fs::create_dir_all(&root)?;
     let layers = manifest["layers"].as_array().context("no layers")?;
-    let whole: u64 = layers
-        .iter()
-        .filter_map(|layer| layer["size"].as_u64())
-        .sum();
-    let mut before = 0;
-    for layer in layers {
-        let digest = layer["digest"].as_str().context("no digest")?;
+    let whole = size(layers);
+    for (at, layer) in layers.iter().enumerate() {
         let file = new.join("layer");
-        let url = registry.name.url("blobs", digest);
-        let answer = registry.get(&url).await?.error_for_status()?;
-        let hash = digest.strip_prefix("sha256:").context("no hash")?;
-        download::<Sha256>(
-            answer,
-            &file,
-            |bytes| hex(bytes) == hash,
-            |received| {
-                let done = (before + received) * 100 / whole.max(1);
-                downloaded(Some(done as u32));
-            },
-        )
-        .await?;
-        before += layer["size"].as_u64().unwrap_or_default();
+        let before = size(&layers[..at]);
+        let said = |received| downloaded(percent(before + received, whole));
+        registry.part(layer, &file, said).await?;
         let into = root.clone();
         tokio::task::spawn_blocking(move || unpack(&file, &into)).await??;
     }
@@ -192,6 +192,111 @@ pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) 
     fs::rename(&new, &dir)?;
     sync_dir(images)?;
     Ok(dir)
+}
+
+fn size(layers: &[Value]) -> u64 {
+    layers
+        .iter()
+        .filter_map(|layer| layer["size"].as_u64())
+        .sum()
+}
+
+fn percent(received: u64, whole: u64) -> Option<u32> {
+    Some((received * 100 / whole.max(1)) as u32)
+}
+
+/// What of a Mac's image there is, each compressed: a file of the same name
+/// comes of it.
+const READY_MADE: [&str; 2] = ["kernel", "disk"];
+
+/// Fetches the disk and kernel called `name`, unless they are here, and
+/// answers their folder. A download that was cut goes on where it was.
+/// `downloaded` hears how far it is, as for [`ready`].
+pub async fn ready_made(
+    images: &Path,
+    name: &str,
+    downloaded: impl Fn(Option<u32>),
+) -> Result<PathBuf> {
+    let mut registry = Registry::of(name)?;
+    let version = registry.name.version;
+    let digest = version.strip_prefix("sha256:").context("no digest")?;
+    let dir = images.join(digest);
+    if dir.exists() {
+        return Ok(dir);
+    }
+    registry.sign_in().await?;
+    let (_, manifest) = registry.manifest(version).await?;
+    let layers = manifest["layers"].as_array().context("no layers")?;
+    let whole = size(layers);
+    let new = images.join(format!(".{digest}"));
+    fs::create_dir_all(&new)?;
+    let mut before = 0;
+    for name in READY_MADE {
+        let file = format!("{name}.zst");
+        let layer = layers
+            .iter()
+            .find(|layer| layer["annotations"]["org.opencontainers.image.title"] == file)
+            .with_context(|| format!("the image has no {name}"))?;
+        let said = |received| downloaded(percent(before + received, whole));
+        registry.part(layer, &new.join(file), said).await?;
+        before += layer["size"].as_u64().unwrap_or_default();
+    }
+    downloaded(None);
+    let (images, made) = (images.to_owned(), dir.clone());
+    tokio::task::spawn_blocking(move || {
+        for name in READY_MADE {
+            let packed = new.join(format!("{name}.zst"));
+            expand(&packed, &new.join(name)).with_context(|| format!("unpacking the {name}"))?;
+        }
+        for name in READY_MADE {
+            fs::remove_file(new.join(format!("{name}.zst")))?;
+        }
+        sync_dir(&new)?;
+        fs::rename(&new, &made)?;
+        anyhow::Ok(sync_dir(&images)?)
+    })
+    .await??;
+    Ok(dir)
+}
+
+/// How much of a file is looked at together for whether it is all zeros.
+const BLOCK: usize = 64 << 10;
+
+/// Writes what the file `packed` holds, compressed, to `to`, leaving out what
+/// is empty. A machine's disk is nearly all of that.
+fn expand(packed: &Path, to: &Path) -> Result<()> {
+    static EMPTY: [u8; BLOCK] = [0; BLOCK];
+    let mut from = zstd::stream::Decoder::new(File::open(packed)?)?;
+    let mut out = File::create(to)?;
+    let mut block = [0; BLOCK];
+    // Up to where it is written, and up to where it was read.
+    let (mut written, mut size) = (0, 0);
+    loop {
+        let mut filled = 0;
+        while filled < BLOCK {
+            match from.read(&mut block[filled..])? {
+                0 => break,
+                read => filled += read,
+            }
+        }
+        let is_over = filled < BLOCK;
+        if block[..filled] == EMPTY[..filled] && !is_over {
+            size += filled as u64;
+            continue;
+        }
+        if written < size {
+            // APFS writes zeros where a file is only made longer.
+            out.set_len(size)?;
+            os::fs::punch_hole(&out, written..size)?;
+            out.seek(SeekFrom::Start(size))?;
+        }
+        out.write_all(&block[..filled])?;
+        size += filled as u64;
+        written = size;
+        if is_over {
+            return Ok(out.sync_all()?);
+        }
+    }
 }
 
 /// An image an earlier run made.
@@ -220,16 +325,61 @@ pub fn keep_only(images: &Path, current: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes a download to `file`, and refuses it unless `right` knows its hash.
-pub async fn download<H: sha2::Digest>(
-    mut answer: reqwest::Response,
+/// For downloads. One that nothing comes of any more has ended, as when a
+/// laptop moves to another network.
+pub fn client() -> Result<reqwest::Client> {
+    Ok(tls::https()
+        .connect_timeout(SILENT_FOR)
+        .read_timeout(SILENT_FOR)
+        .build()?)
+}
+
+const SILENT_FOR: Duration = Duration::from_secs(30);
+
+/// Writes what `from` answers to `file`, after what an earlier try that was
+/// cut left there, and refuses it unless `right` knows its hash.
+pub async fn download<H: Digest + Send + 'static>(
+    from: reqwest::RequestBuilder,
     file: &Path,
     right: impl Fn(&[u8]) -> bool,
     said: impl Fn(u64),
 ) -> Result<()> {
-    let mut out = tokio::io::BufWriter::new(tokio::fs::File::create(file).await?);
-    let mut hash = H::new();
-    let mut received = 0;
+    let path = file.to_owned();
+    let (out, mut hash, mut received) = tokio::task::spawn_blocking(move || {
+        let mut open = File::options();
+        let mut out = open.read(true).append(true).create(true).open(path)?;
+        let (mut hash, mut had) = (H::new(), 0);
+        let mut part = vec![0; 1 << 20];
+        loop {
+            match out.read(&mut part)? {
+                0 => return io::Result::Ok((out, hash, had)),
+                read => {
+                    hash.update(&part[..read]);
+                    had += read as u64;
+                }
+            }
+        }
+    })
+    .await??;
+    let from = match received {
+        0 => from,
+        had => from.header(RANGE, format!("bytes={had}-")),
+    };
+    let mut answer = from.send().await?;
+    match answer.status() {
+        // All of it was here, and it ended before it was checked.
+        StatusCode::RANGE_NOT_SATISFIABLE if received > 0 => {
+            return keep_if(right(&hash.finalize()), file);
+        }
+        StatusCode::PARTIAL_CONTENT => {}
+        // Whoever has it gives it only from the start.
+        _ => {
+            answer = answer.error_for_status()?;
+            out.set_len(0)?;
+            (hash, received) = (H::new(), 0);
+        }
+    }
+    let mut out = tokio::io::BufWriter::new(tokio::fs::File::from_std(out));
     while let Some(chunk) = answer.chunk().await? {
         hash.update(&chunk);
         out.write_all(&chunk).await?;
@@ -237,7 +387,11 @@ pub async fn download<H: sha2::Digest>(
         said(received);
     }
     out.flush().await?;
-    if !right(&hash.finalize()) {
+    keep_if(right(&hash.finalize()), file)
+}
+
+fn keep_if(is_right: bool, file: &Path) -> Result<()> {
+    if !is_right {
         fs::remove_file(file)?;
         bail!("a download isn't what it should be");
     }
@@ -285,7 +439,7 @@ pub fn make_disk(new: &Path) -> Result<()> {
         })
         .context("the image has no kernel")?;
     fs::write(new.join("kernel"), uncompress_kernel(&fs::read(kernel)?)?)?;
-    fit_out(&root, Network::Link)?;
+    fit_out(new)?;
     let disk = new.join("disk");
     make_filesystem(&root, &disk, DISK, "amux-root")?;
     fs::remove_dir_all(&root)?;
@@ -307,83 +461,39 @@ pub fn make_filesystem(from: &Path, disk: &Path, size: &str, label: &str) -> Res
     Ok(())
 }
 
-/// How a machine reaches the internet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Network {
-    /// Through a link its kernel is told of.
-    Link,
-    /// Through the Mac it is on, which opens every connection for it.
-    Mac,
-}
+/// `sandbox/machine/fit-out.sh`, and the files it puts into the image.
+const FIT_OUT: [(&str, &str); 4] = [
+    (
+        "fit-out.sh",
+        include_str!("../../../sandbox/machine/fit-out.sh"),
+    ),
+    (
+        "amux-run",
+        include_str!("../../../sandbox/machine/amux-run"),
+    ),
+    (
+        "amux-run.socket",
+        include_str!("../../../sandbox/machine/amux-run.socket"),
+    ),
+    (
+        "amux-run@.service",
+        include_str!("../../../sandbox/machine/amux-run@.service"),
+    ),
+];
 
-/// Adds what the image in `root` needs as a machine of its own and wouldn't
-/// use anywhere else.
-pub fn fit_out(root: &Path, network: Network) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let units = root.join("etc/systemd/system");
-    let put = |path: PathBuf, content: &str| -> Result<()> {
-        fs::create_dir_all(path.parent().context("no folder")?)?;
-        clear(&path)?;
-        fs::write(path, content)?;
-        Ok(())
-    };
-    put(root.join("etc/fstab"), FSTAB)?;
-    fs::create_dir_all(root.join("opt/amux"))?;
-    let runner = root.join("usr/local/lib/amux-run");
-    put(runner.clone(), guest::RUNNER)?;
-    fs::set_permissions(&runner, fs::Permissions::from_mode(0o755))?;
-    put(units.join("amux-run.socket"), guest::RUNNER_SOCKET)?;
-    put(units.join("amux-run@.service"), guest::RUNNER_SERVICE)?;
-    put(
-        root.join("etc/modules-load.d/amux.conf"),
-        "vmw_vsock_virtio_transport\n",
-    )?;
-    let link = |target: &str, at: PathBuf| -> Result<()> {
-        fs::create_dir_all(at.parent().context("no folder")?)?;
-        clear(&at)?;
-        Ok(create_symlink(Path::new(target), &at)?)
-    };
-    link(
-        "../run/systemd/resolve/stub-resolv.conf",
-        root.join("etc/resolv.conf"),
-    )?;
-    link(
-        "/etc/systemd/system/amux-run.socket",
-        units.join("sockets.target.wants/amux-run.socket"),
-    )?;
-    let mut starts = vec![("systemd-resolved.service", "sysinit.target")];
-    match network {
-        // It comes from the kernel's command line.
-        Network::Link => starts.extend([
-            ("systemd-network-generator.service", "sysinit.target"),
-            ("systemd-networkd.service", "multi-user.target"),
-        ]),
-        Network::Mac => {
-            put(units.join("amux-net.service"), guest::NET_SERVICE)?;
-            put(
-                root.join("etc/systemd/resolved.conf.d/amux.conf"),
-                guest::NET_NAMES,
-            )?;
-            link(
-                "/etc/systemd/system/amux-net.service",
-                units.join("multi-user.target.wants/amux-net.service"),
-            )?;
-        }
+/// Adds what the image unpacked in `new` needs as a machine of its own on
+/// this server.
+fn fit_out(new: &Path) -> Result<()> {
+    let from = new.join("fit-out");
+    clear(&from)?;
+    fs::create_dir(&from)?;
+    for (name, content) in FIT_OUT {
+        fs::write(from.join(name), content)?;
     }
-    for (unit, wanted_by) in starts {
-        link(
-            &format!("/usr/lib/systemd/system/{unit}"),
-            units.join(format!("{wanted_by}.wants/{unit}")),
-        )?;
-    }
-    for tool in ["amux", "claude", "codex"] {
-        link(
-            &format!("/opt/amux/bin/{tool}"),
-            root.join("usr/local/bin").join(tool),
-        )?;
-    }
-    Ok(())
+    let (script, root) = (from.join("fit-out.sh"), new.join("root"));
+    let paths = script.to_str().zip(root.to_str()).context("a path")?;
+    command("sh", &[paths.0, paths.1, "link"])?;
+    Ok(clear(&from)?)
 }
 
 /// Firecracker takes a kernel as the ELF file it was linked as, which a
@@ -405,7 +515,10 @@ fn uncompress_kernel(kernel: &[u8]) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::MetadataExt as _;
+
     use super::*;
+    use crate::served::{How, Served};
 
     #[test]
     fn an_image_is_named_by_tag_or_digest() {
@@ -419,6 +532,164 @@ mod tests {
             name.url("manifests", name.version),
             "https://ghcr.io/v2/amuxhq/sandbox/manifests/1"
         );
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vmd-image-{name}-{}", std::process::id()));
+        clear(&dir).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A disk of 8 MB with something in it at either end of a gap, and more
+    /// room at its end.
+    fn disk() -> Vec<u8> {
+        let mut disk = vec![0; 8 << 20];
+        let mut number = 1_u32;
+        for at in (0..1 << 20).chain((5 << 20)..(5 << 20) + 100) {
+            number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            disk[at] = (number >> 24) as u8;
+        }
+        disk
+    }
+
+    /// A registry that has `disk` for Macs, and what the image is called there.
+    async fn registry(disk: &[u8]) -> (Served, String) {
+        let mut how = How {
+            wants_token: true,
+            takes_ranges: true,
+            ..How::default()
+        };
+        let token = serde_json::json!({ "token": "let-me-in" });
+        how.files.insert("/token".into(), token.to_string().into());
+        let mut layers = Vec::new();
+        for (name, content) in [("disk.zst", disk), ("kernel.zst", b"a kernel")] {
+            let packed = zstd::stream::encode_all(content, 3).unwrap();
+            let digest = format!("sha256:{}", hex(&Sha256::digest(&packed)));
+            layers.push(serde_json::json!({
+                "digest": digest,
+                "size": packed.len(),
+                "annotations": { "org.opencontainers.image.title": name },
+            }));
+            how.files.insert(format!("/v2/a/b/blobs/{digest}"), packed);
+        }
+        let manifest = serde_json::json!({ "layers": layers }).to_string();
+        let digest = format!("sha256:{}", hex(&Sha256::digest(&manifest)));
+        how.files
+            .insert(format!("/v2/a/b/manifests/{digest}"), manifest.into());
+        let served = Served::new(how).await;
+        let name = format!("{}/a/b@{digest}", served.address);
+        (served, name)
+    }
+
+    #[tokio::test]
+    async fn a_macs_image_is_fetched_once_and_goes_on_after_a_cut() {
+        let images = folder("fetched");
+        let (served, name) = registry(&disk()).await;
+        fs::create_dir(images.join("older")).unwrap();
+        let heard = std::sync::Mutex::new(Vec::new());
+        let get = || {
+            ready_made(&images, &name, |percent| {
+                heard.lock().unwrap().push(percent)
+            })
+        };
+
+        served.change(|how| how.cuts_at = Some(500_000));
+        assert!(get().await.is_err());
+        served.asked();
+        let image = get().await.unwrap();
+        let starts: Vec<_> = served.asked().iter().map(|(_, from)| *from).collect();
+        assert!(starts.iter().any(|from| *from > 100_000), "{starts:?}");
+
+        assert!(fs::read(image.join("disk")).unwrap() == disk());
+        assert_eq!(fs::read(image.join("kernel")).unwrap(), b"a kernel");
+        let has = fs::metadata(image.join("disk")).unwrap().blocks() * 512;
+        assert!(has < 2 << 20, "{has} bytes for 1 MB");
+        assert_eq!(fs::read_dir(&image).unwrap().count(), 2);
+        let heard = heard.lock().unwrap().clone();
+        assert!(heard.contains(&Some(100)) && heard.last() == Some(&None));
+
+        keep_only(&images, &image).unwrap();
+        assert_eq!(fs::read_dir(&images).unwrap().count(), 1);
+        assert_eq!(
+            ready_made(&images, &name, |_| {}).await.unwrap(),
+            image,
+            "it is here"
+        );
+        assert!(served.asked().is_empty());
+        clear(&images).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_download_that_cant_go_on_starts_over() {
+        let images = folder("over");
+        let (served, name) = registry(&disk()).await;
+        served.change(|how| (how.cuts_at, how.takes_ranges) = (Some(500_000), false));
+        assert!(ready_made(&images, &name, |_| {}).await.is_err());
+        let image = ready_made(&images, &name, |_| {}).await.unwrap();
+        assert!(fs::read(image.join("disk")).unwrap() == disk());
+        clear(&images).unwrap();
+    }
+
+    #[tokio::test]
+    async fn what_isnt_the_image_that_was_named_is_refused() {
+        let images = folder("refused");
+        let (served, name) = registry(&disk()).await;
+        let (good, changed) = served.change(|how| {
+            let good = how.files.clone();
+            for (path, file) in &mut how.files {
+                if path.contains("/blobs/") {
+                    *file.last_mut().unwrap() ^= 1;
+                }
+            }
+            (good, how.files.clone())
+        });
+        let said = ready_made(&images, &name, |_| {}).await.unwrap_err();
+        assert!(said.to_string().contains("isn't what it should be"));
+        assert_eq!(found(&images).unwrap(), None);
+
+        served.change(|how| {
+            how.files = changed;
+            for (path, file) in &mut how.files {
+                if path.contains("/manifests/") {
+                    file.push(b' ');
+                }
+            }
+        });
+        let said = ready_made(&images, &name, |_| {}).await.unwrap_err();
+        assert!(said.to_string().contains("another image"), "{said}");
+
+        // Nothing of what was refused is in the way of the right one.
+        served.change(|how| how.files = good);
+        let image = ready_made(&images, &name, |_| {}).await.unwrap();
+        assert!(fs::read(image.join("disk")).unwrap() == disk());
+        clear(&images).unwrap();
+    }
+
+    /// What a server's machine has of its own, beside what is in the image.
+    #[test]
+    fn a_servers_image_is_fitted_out() {
+        let new = folder("fitted");
+        fs::create_dir_all(new.join("root/etc")).unwrap();
+        // As in an image, where following it would lead out of the folder.
+        os::fs::create_symlink(Path::new("/nowhere/at/all"), &new.join("root/etc/fstab")).unwrap();
+        fit_out(&new).unwrap();
+        let root = new.join("root");
+        let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+        assert!(read("etc/fstab").contains("LABEL=amux-tools /opt/amux"));
+        assert_eq!(read("usr/local/lib/amux-run"), FIT_OUT[1].1);
+        let link = |path: &str| fs::read_link(root.join(path)).unwrap();
+        assert_eq!(link("usr/local/bin/amux"), Path::new("/opt/amux/bin/amux"));
+        let units = "etc/systemd/system";
+        assert_eq!(
+            link(&format!("{units}/sockets.target.wants/amux-run.socket")),
+            Path::new("/etc/systemd/system/amux-run.socket")
+        );
+        link(&format!(
+            "{units}/multi-user.target.wants/systemd-networkd.service"
+        ));
+        assert_eq!(fs::read_dir(&new).unwrap().count(), 1);
+        clear(&new).unwrap();
     }
 
     /// A kernel's first zstd frame need not be the kernel.

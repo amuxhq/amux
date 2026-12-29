@@ -616,4 +616,8 @@ fn repositories(doc: &mut Doc, repositories: &SetupRepositories) {
             "From the last 30 days. Writing to one continues a copy, and the original stays as it is.",
         );
     }
+    if let Some(can) = &repositories.sandboxes {
+        doc.blank();
+        super::sandboxes::can_run(doc, can);
+    }
 }

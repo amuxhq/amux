@@ -275,11 +275,8 @@ pub(super) fn draw(
                     );
                     doc.para(run_there, MARGIN + 2, theme.code());
                 }
-                if let Some(set_up) = &adding.sandboxes {
-                    let can = format!("{} can run sandboxes too.", adding.name);
-                    doc.line()
-                        .put(can, theme.text())
-                        .offer("set up sandboxes", &set_up.act);
+                if let Some(can) = &adding.sandboxes {
+                    super::sandboxes::can_run(doc, can);
                 }
             }
             Some(AddEnd::Failed { step, why }) => {

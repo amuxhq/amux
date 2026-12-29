@@ -1,17 +1,18 @@
 ---
 title: Sandboxes
-description: Give an agent a Linux machine of its own in the cloud, so it goes on working with your laptop closed. How to connect a provider, start one, and what its agent can read.
+description: Give an agent a Linux machine of its own, on your computer or in the cloud. How to set your computer up or connect a provider, start one, and what its agent can read.
 sidebar:
   order: 5
 ---
 
 A sandbox is a Linux machine of its own for one piece of work. It has a clone
-of your repository and one agent working in it, and it runs in the cloud
-instead of on your laptop.
+of your repository and one agent working in it. It runs on your Mac, on a Linux
+computer of yours, or in the cloud.
 
 That's useful when you want to:
 
-- close your laptop, or start work from your phone, and have the agent carry on
+- close your laptop, or start work from your phone, and have the agent carry on:
+  for that, run it in the cloud or on a computer that stays on
 - run several agents on one repository without them getting in each other's way
 - let an agent install things and run commands without touching your own files
 
@@ -20,13 +21,15 @@ you've paired.
 
 ## What you need
 
-- **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
-  devices signed in to that account: they reach a sandbox through amux's
-  relay. On [your own server](#use-your-own-server) you don't need it while
-  they can reach the server directly.
-- **An account with a service that runs the machines:** [boat](https://boat.dev),
-  [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
-  the machines, not amux. Or a Linux server of your own.
+- **Somewhere to run it.** [Your Mac](#on-your-mac) or
+  [a Linux server of yours](#use-your-own-server) costs nothing more and needs no
+  account. Or a provider, a company that runs the machines:
+  [Fly Sprites](https://sprites.dev), [E2B](https://e2b.dev) or
+  [boat](https://boat.dev). You pay them for the machines, not amux.
+- **For a provider,
+  [amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
+  devices signed in to that account: they reach a sandbox there through amux's
+  relay.
 - **Claude Code or Codex**, on a subscription you already have. Other agents
   don't run in sandboxes.
 - **A repository with an address on the internet**, such as one on GitHub. A
@@ -59,8 +62,8 @@ You do this once. Your other devices get it from the one you do it on.
 1. Open **Sandboxes**. In the Mac and Windows apps it's in the bar on the left.
    On a phone, tap your picture at the top of the agent list. In the terminal
    app, press `w` on home.
-2. Choose **boat**, **Sprites** or **E2B**. Its API Keys page opens in your
-   browser.
+2. Under **In the Cloud**, choose **Connect** beside the one you want. Its API
+   Keys page opens in your browser.
 3. Copy a key there and come back. The Mac and Windows apps pick it up from
    the clipboard. Elsewhere, paste it and choose **Connect**. If boat asks what
    kind of key to make, "ci" is enough. Give it the longest lifetime the page
@@ -68,6 +71,29 @@ You do this once. Your other devices get it from the one you do it on.
 
 From a shell, `amux sandbox connect boat` prints the page to open, then asks
 for the key. The others are `sprites` and `e2b`.
+
+## On your Mac
+
+A Mac with Apple silicon and macOS 15 or later can run sandboxes itself. They
+work while it's awake.
+
+1. Open **Sandboxes** and choose **Set Up** beside **This Mac**. amux offers it
+   at the end of its own setup too.
+2. Choose how much memory and disk your sandboxes may have between them. amux
+   suggests both, and an idle sandbox takes little of either.
+
+It asks for no password, and downloads about 1 GB, once. The row says how far it
+is, and then how much is in use and how many are awake.
+
+A sandbox can't reach your files, your other programs or your home network.
+
+To give them more or less, open the menu on the row and choose **Change Memory
+or Disk**. **Turn Off** deletes every sandbox on the Mac and their chats, after
+showing you work in them that isn't pushed.
+
+From a shell, `amux setup sandboxes` does the same, and `amux setup sandboxes
+--off` turns them off. Your other devices see the Mac in the same list, and can
+do all of this from there.
 
 ## Use your own server
 
@@ -78,8 +104,8 @@ virtualization.
 
 1. [Pair the server](../get-started/add-another-computer.md) with one of your
    devices.
-2. Open **Sandboxes** on any of them and choose **Set Up** beside the server's
-   name. If you add the server over SSH, amux offers this at the end too.
+2. Open **Sandboxes** on any of them, the server itself included, and choose
+   **Set Up** beside the server's name. If you add the server over SSH, amux offers this at the end too.
 3. Choose how much memory and disk your sandboxes may have between them. amux
    suggests both. The disk can grow later, but not shrink, and it may be set
    aside at once, so your host may warn that the server is nearly full.
@@ -117,7 +143,7 @@ reach any of your computers.
   those awake stay awake. If you switch that amux between stable and nightly, run
   `amux setup sandboxes` there once.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
-  the server and their chats, after asking. Unpairing the server doesn't: your
+  the server and their chats, after showing you work in them that isn't pushed. Unpairing the server doesn't: your
   sandboxes stay on it.
 
 An awake sandbox takes its full memory from what you allowed, so 24 GB is room

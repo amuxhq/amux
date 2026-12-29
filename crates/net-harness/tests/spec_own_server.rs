@@ -1,5 +1,6 @@
-//! A person's own server from the first press to the last: turned on from
-//! their phone, given a task before it is ready, changed, and turned off.
+//! A person's own computer from the first press to the last: turned on in
+//! front of it or from their phone, given a task before it is ready, changed,
+//! and turned off.
 
 use std::time::Duration;
 
@@ -69,9 +70,16 @@ async fn is_theirs(world: &World) {
     let server = host_id(&world.net, SERVER);
     let phone = world.net.runtime(PHONE).unwrap();
     phone.say_yours(server, true).unwrap();
+    is_a_place(world, PHONE).await;
+}
+
+/// Waits until `device` knows the server as a place for sandboxes.
+async fn is_a_place(world: &World, device: &str) {
+    let server = host_id(&world.net, SERVER);
+    let device = world.net.runtime(device).unwrap();
     let listed = world.until("the server to be a place for sandboxes", || async {
         let name = format!("sandbox-provider/{server}");
-        let listed = phone.shared().read(|list| {
+        let listed = device.shared().read(|list| {
             let held = list.get(&name)?;
             wire::SharedSandboxProvider::decode(held).ok()
         });
@@ -233,5 +241,52 @@ async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
     world.start(PHONE).await;
     world.until_says(PHONE, OPENED).await;
     assert!(asked.elapsed() < Duration::from_secs(30));
+    world.end().await;
+}
+
+/// The computer in front is turned on by its own amux, and nobody is asked
+/// whether it is theirs. Its sandbox works on with that amux closed, and the
+/// phone has what it did once it is said to be the same person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_computer_in_front_is_turned_on_and_its_sandbox_goes_on_with_amux_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("root"));
+    server.sudo(Sudo::Free);
+    let steps = vec![
+        text("The paint has to dry."),
+        Step::Pause { ms: 3_000 },
+        Step::Spawn {
+            command: "touch \"$HOME/dry\"".to_owned(),
+        },
+        text(OPENED),
+        Step::TurnEnd,
+    ];
+    let (mut world, _server, _serving) = World::beside(server, steps).await;
+    let here = world.net.person(SERVER).await.unwrap().node();
+    let origin = here.origin();
+    let mut here = HostService::with_origin(here, origin);
+    let asked = SetUpSandboxServerRequest {
+        memory_gb: 16,
+        disk_gb: 100,
+        password: None,
+    };
+    let answer = here.set_up_sandbox_server(asked).await.unwrap();
+    assert_eq!(answer.into_inner().outcome(), SetUpServerOutcome::Started);
+
+    is_a_place(&world, SERVER).await;
+    world.start(SERVER).await;
+    world.until_says(SERVER, "The paint has to dry.").await;
+    world.net.stop_daemon(SERVER).await.unwrap();
+    let dry = world.until("the agent to go on", || async {
+        let seen = world.on_machine("ls \"$HOME\"").await;
+        seen.contains("dry").then_some(()).ok_or(seen)
+    });
+    dry.await.unwrap();
+    world.net.restart_daemon(SERVER).await.unwrap();
+    let phone = host_id(&world.net, PHONE);
+    let answered = world.net.runtime(SERVER).unwrap().say_yours(phone, true);
+    answered.unwrap();
+    is_theirs(&world).await;
+    world.until_says(PHONE, OPENED).await;
     world.end().await;
 }

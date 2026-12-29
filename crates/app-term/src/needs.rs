@@ -4,7 +4,7 @@
 //! every letter.
 
 use app_core::new_agent::{FirstSandbox, NewAgentView};
-use app_core::sandboxes::{ProviderOffer, SandboxButton, SandboxNotice};
+use app_core::sandboxes::{ProviderRow, SandboxButton, SandboxNotice};
 use app_core::{Act, ChatPane, Offer};
 
 /// Drawn from top to bottom in this order.
@@ -12,7 +12,7 @@ use app_core::{Act, ChatPane, Offer};
 pub struct Needs {
     /// Asked over the offers.
     pub asks: Option<String>,
-    pub offers: Vec<ProviderOffer>,
+    pub offers: Vec<ProviderRow>,
     pub first: Option<FirstSandbox>,
     pub notice: Option<SandboxNotice>,
     /// Which of [`Needs::presses`] the keys are on.
@@ -71,7 +71,7 @@ impl Needs {
 
     /// What can be pressed now, in the order it is drawn.
     pub fn presses(&self) -> Vec<&Act> {
-        let offers = self.offers.iter().filter_map(|one| one.connect.as_ref());
+        let offers = self.offers.iter().filter_map(|one| one.button.as_ref());
         let offers = offers.map(|connect| &connect.act);
         let files = self.first.iter().flat_map(|first| &first.files);
         let buttons = self.notice.iter().flat_map(|notice| &notice.buttons);

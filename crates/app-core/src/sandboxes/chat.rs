@@ -259,9 +259,10 @@ impl Known<'_> {
             if words::of_provider(trouble) && !wanted {
                 return None;
             }
-            let provider = self.provider_name(&one.provider_id);
+            let [starts, provider] =
+                [true, false].map(|starts| self.computer(&one.provider_id, starts));
             let from = one.starts_from_ms;
-            let (by, words) = words::stopped(trouble, &provider, from.is_some())?;
+            let (by, words) = words::stopped(trouble, &starts, &provider, from.is_some())?;
             let stopped = Stopped {
                 by,
                 words,
@@ -281,7 +282,7 @@ impl Known<'_> {
     ) -> Option<SandboxNotice> {
         let name = self.provider_name(id);
         let kind = self.kind(id);
-        let pages = kind.and_then(ProviderKind::pages);
+        let cloud = kind.and_then(ProviderKind::cloud);
         let button = |label: &str, act| sandboxes.button(profile, label, act);
         // The page it can be mended on, and once it is, one more try.
         let go = |label: &str, url: Option<&str>| {
@@ -304,7 +305,7 @@ impl Known<'_> {
                 notice(words::key_ended(&name), detail, again.into_iter().collect())
             }
             SandboxTrouble::Plan => {
-                let billing = go("Open Billing", pages.map(|pages| pages.billing));
+                let billing = go("Open Billing", cloud.map(|cloud| cloud.billing_page));
                 notice(words::plan_refuses(&name), said, billing)
             }
             SandboxTrouble::StartsUsed => SandboxNotice {
@@ -313,7 +314,7 @@ impl Known<'_> {
                 ..notice(
                     words::starts_used(&name),
                     None,
-                    go("Open Billing", pages.map(|pages| pages.billing)),
+                    go("Open Billing", cloud.map(|cloud| cloud.billing_page)),
                 )
             },
             SandboxTrouble::Busy => SandboxNotice {
@@ -321,18 +322,26 @@ impl Known<'_> {
                 ..notice(
                     words::slow(&name),
                     said,
-                    go("Check Status", pages.map(|pages| pages.status)),
+                    go("Check Status", cloud.map(|cloud| cloud.status_page)),
                 )
             },
             SandboxTrouble::ServerOffline => SandboxNotice {
                 waits: true,
-                ..notice(words::server_offline(&name), None, Vec::new())
+                ..notice(
+                    words::server_offline(&self.computer(id, true)),
+                    None,
+                    Vec::new(),
+                )
             },
             SandboxTrouble::ServerGettingReady => {
                 let downloaded = self.held(id).and_then(|held| held.downloaded_percent);
                 SandboxNotice {
                     waits: true,
-                    ..notice(words::server_unready(&name, downloaded), None, Vec::new())
+                    ..notice(
+                        words::server_unready(&self.computer(id, false), downloaded),
+                        None,
+                        Vec::new(),
+                    )
                 }
             }
             SandboxTrouble::NeedsPro => {
@@ -417,7 +426,7 @@ impl Known<'_> {
                 self.waits_for_a_place(profile, &sandbox.provider_id, said, sandboxes)
             }
             SandboxTrouble::Gone => SandboxNotice {
-                title: words::gone(&self.provider_name(&sandbox.provider_id)),
+                title: words::gone(&self.computer(&sandbox.provider_id, true)),
                 buttons: vec![button(
                     "Start a New Agent",
                     SandboxesAct::StartAnother(id()),
@@ -468,8 +477,8 @@ impl Known<'_> {
                 let name = self.provider_name(&sandbox.provider_id);
                 let plan = sandbox.plan.as_ref().zip(sandbox.size.as_ref());
                 let kind = plan.and_then(|_| self.kind(&sandbox.provider_id));
-                let billing = kind.and_then(ProviderKind::pages).map(|pages| {
-                    let page = SandboxesAct::GoTo(pages.billing.to_owned());
+                let billing = kind.and_then(ProviderKind::cloud).map(|cloud| {
+                    let page = SandboxesAct::GoTo(cloud.billing_page.to_owned());
                     button("Open Billing", page)
                 });
                 let (title, detail) = match plan {
@@ -532,11 +541,11 @@ impl Sandboxes {
         }
         let long = at.filter(|_| held.long).map(|(known, sandbox)| {
             let id = &sandbox.provider_id;
-            let status = known.kind(id).and_then(ProviderKind::pages);
-            let status = status.map(|pages| SandboxesAct::GoTo(pages.status.to_owned()));
+            let status = known.kind(id).and_then(ProviderKind::cloud);
+            let status = status.map(|cloud| SandboxesAct::GoTo(cloud.status_page.to_owned()));
             let status = status.map(|go| self.button(&chat.profile, "Check Status", go));
             SandboxNotice {
-                title: words::takes_long(&known.provider_name(id)),
+                title: words::takes_long(&known.computer(id, true)),
                 waits: true,
                 buttons: status.into_iter().collect(),
                 ..SandboxNotice::default()

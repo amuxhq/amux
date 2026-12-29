@@ -10,9 +10,8 @@ use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
 
 /// Whether the person may be sent there from what is shown here.
 fn may_go(url: &str) -> bool {
-    let kinds = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
-    let pages = kinds.into_iter().filter_map(ProviderKind::pages);
-    let mut urls = pages.flat_map(|pages| [pages.billing, pages.status]);
+    let clouds = wire::clouds::CLOUDS.iter();
+    let mut urls = clouds.flat_map(|cloud| [cloud.billing_page, cloud.status_page]);
     urls.any(|one| one == url)
 }
 
@@ -198,6 +197,10 @@ impl Sandboxes {
                 self.sheet = Some(Sheet::DeleteMachine { provider, name });
             }
             SandboxesAct::Yours { device, yours } => {
+                let here = cx.told().fleet_so_far(profile)?.here();
+                if here.is_some_and(|here| here.host_id() == device.0) {
+                    return None;
+                }
                 let set = wire::SetDeviceYoursRequest {
                     host_id: device.0.clone(),
                     yours,
@@ -305,7 +308,7 @@ impl Sandboxes {
             }
             Some(Sheet::TurnOff(host)) => {
                 let known = Known::of(profile, cx.told());
-                let name = known.map(|known| known.provider_name(&host));
+                let name = known.map(|known| known.computer(&host, false));
                 let off = wire::TurnOffSandboxServerRequest {};
                 let sent = Sent::TurnOff(cx.host(profile, &host).change(off));
                 let not_done = format!(

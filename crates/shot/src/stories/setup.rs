@@ -173,6 +173,8 @@ pub fn repositories(theme: Theme) -> Shown {
         seen.here.write(&format!("{folder}/README.md"), "hello");
         seen.here.used_outside(folder);
     }
+    let can = app_world::shown::offered("ada", wire::RootAccess::Free, "");
+    seen.here.says_of_sandboxes(Some(can));
     seen.w.settle();
     walk_to(&mut seen, SetupStep::Repositories);
     if let Some(SetupScreen::Repositories(repositories)) = step(&seen).map(|step| step.screen)

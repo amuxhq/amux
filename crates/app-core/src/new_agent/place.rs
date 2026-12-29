@@ -13,8 +13,8 @@ use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
 use crate::sandboxes::{
-    AddsFile, FileTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes,
-    SandboxesAct, words,
+    AddsFile, FileTick, Known, ProviderRow, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct,
+    words,
 };
 use crate::{NewAgentChoices, Offer, Why};
 
@@ -137,7 +137,7 @@ pub struct NewSandboxView {
     pub providers: Vec<ProviderChoice>,
     /// What else could be connected. With no provider these are what the
     /// page asks for.
-    pub offers: Vec<ProviderOffer>,
+    pub offers: Vec<ProviderRow>,
     pub first: Option<FirstSandbox>,
 }
 
@@ -800,7 +800,10 @@ impl NewAgent {
                     pick: of(NewAgentAct::RunOn(ByteKey(at.provider_id.clone()))),
                 })
                 .collect(),
-            offers: sandboxes.offers(profile, known),
+            offers: (sandboxes.providers(profile, known).into_iter())
+                .flat_map(|group| group.rows)
+                .filter(|row| row.button.is_some())
+                .collect(),
             first,
         })
     }

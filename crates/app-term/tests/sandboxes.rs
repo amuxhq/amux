@@ -142,7 +142,7 @@ fn enter_goes_to_what_is_needed_first_and_only_another_does_it() {
     term.code(Code::Tab);
     term.code(Code::Enter);
     assert_eq!(term.keys(), &Keys::Sheet);
-    assert_eq!(sheet(&term).unwrap().title, "Connect boat");
+    assert_eq!(sheet(&term).unwrap().title, "Connect Fly Sprites");
     // No letter of a key is taken as one of amux's.
     term.press('q');
     term.ctrl('a');

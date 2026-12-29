@@ -131,7 +131,7 @@ fn notes(page: &NewAgentView, device: Option<&str>, now: &Now) -> El<Do> {
     );
     let stands = said::stands(page, device).into_iter().map(quiet);
     let all = [once].into_iter().chain(stands).chain([
-        sandbox_first(page),
+        sandbox_first(page, now),
         maybe(page.notice.as_ref(), |it| notice_card(&dated(it, now))),
     ]);
     column(all.collect::<Vec<_>>()).gap(6.0)
@@ -222,12 +222,9 @@ fn runs_in(page: &NewAgentView) -> Option<El<Do>> {
         let on = sandbox.providers.iter();
         items.extend(on.map(|at| Item::new(at.name.clone(), offer(&at.pick)).ticked(at.chosen)));
         let more = sandbox.offers.iter();
-        items.extend(more.filter_map(|at| {
-            Some(Item::new(
-                at.choose.clone()?,
-                offer(&at.connect.as_ref()?.act),
-            ))
-        }));
+        items.extend(
+            more.filter_map(|at| Some(Item::new(at.choose()?, offer(&at.button.as_ref()?.act)))),
+        );
     }
     let shown = words(span(name.clone(), BODY, TEXT)).lines(1);
     let shown = choice(mark(icon, 13.0, SECONDARY), shown)
@@ -323,13 +320,16 @@ fn start_points(profile: &ByteKey, from: &StartFromView, keys: Option<&KeysWante
 }
 
 /// What a sandbox needs before it can start, or what happens first.
-fn sandbox_first(page: &NewAgentView) -> El<Do> {
+fn sandbox_first(page: &NewAgentView, now: &Now) -> El<Do> {
     let Some(sandbox) = &page.sandbox else {
         return nothing();
     };
     if let Some(asks) = &sandbox.asks {
         let title = words(span(asks.clone(), ROW.weight(MEDIUM), TEXT));
-        let offers = sandbox.offers.iter().map(crate::sandboxes::provider_offer);
+        let offers = sandbox
+            .offers
+            .iter()
+            .map(|it| crate::sandboxes::provider(it, now));
         return column([title.pad_xy(2.0, 0.0), card(offers)]).gap(8.0);
     }
     maybe(sandbox.first.as_ref(), |first| {

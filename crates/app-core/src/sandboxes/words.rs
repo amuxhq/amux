@@ -4,15 +4,10 @@
 //! written once, here, and every client draws them as given.
 
 use ui_state::StoppedBy;
-use wire::{SandboxSize, SandboxStep, SandboxTrouble};
+use wire::clouds::Cloud;
+use wire::{Platform, SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
-
-/// A provider's site, where the person is sent to do something there.
-pub(super) struct Pages {
-    pub(super) billing: &'static str,
-    pub(super) status: &'static str,
-}
 
 impl ProviderKind {
     pub(crate) fn of(kind: wire::SandboxProviderKind) -> Option<Self> {
@@ -34,42 +29,24 @@ impl ProviderKind {
         }
     }
 
-    /// The company, as it writes its own name.
+    /// The company it is; none for a person's own computer.
+    pub(crate) fn cloud(self) -> Option<&'static Cloud> {
+        wire::clouds::cloud(self.wire())
+    }
+
+    /// What its machines go by. A person's own computer goes by its name.
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Boat => "boat",
-            Self::Sprites => "Fly Sprites",
-            Self::E2b => "E2B",
-            Self::Server => "Your Server",
-        }
+        self.cloud().map_or("Your Computer", |cloud| cloud.name)
     }
 
-    /// What it costs, where one is chosen.
-    pub(super) fn about(self) -> &'static str {
+    /// What it is like, where one is chosen.
+    pub(super) fn traits(self) -> &'static str {
         match self {
-            Self::Boat => "$20 a month covers about 550 hours",
-            Self::Sprites => "Pay for what you use",
-            Self::E2b => "$100 of credit to start",
-            Self::Server => "Yours, nothing more to pay",
+            Self::Sprites => "Pay for what you use. Quick to wake. In Virginia",
+            Self::E2b => "$100 of credit to start. Quick to wake",
+            Self::Boat => "From $20 a month. Cheapest for a lot of work, slower to wake",
+            Self::Server => "",
         }
-    }
-
-    pub(super) fn pages(self) -> Option<Pages> {
-        Some(match self {
-            Self::Boat => Pages {
-                billing: "https://boat.dev/dashboard?tab=billing",
-                status: "https://status.boat.dev",
-            },
-            Self::Sprites => Pages {
-                billing: "https://fly.io/dashboard/personal/billing",
-                status: "https://status.flyio.net",
-            },
-            Self::E2b => Pages {
-                billing: "https://console.e2b.dev/?tab=billing",
-                status: "https://status.e2b.dev",
-            },
-            Self::Server => return None,
-        })
     }
 
     /// What to do on the page that has just opened.
@@ -124,6 +101,65 @@ pub(super) const READS_EVERYTHING: &str =
     "An agent can read everything in its sandbox, your sign-ins and shared files included.";
 pub(super) const CARRY_ON: &str = "Agents that are working carry on. New ones can’t start.";
 pub(crate) const WHERE: &str = "Where should sandboxes run?";
+pub(super) const WHAT_ONE_IS: &str =
+    "A sandbox is a machine of its own for one piece of work, on your computer or in the cloud.";
+
+/// On a computer of the person's, called `computer` within a sentence.
+pub(super) fn free(computer: &str, platform: Platform) -> String {
+    // One that people close and carry is on, and still asleep.
+    let state = match platform {
+        Platform::Macos => "awake",
+        _ => "on",
+    };
+    format!("Free. Works while {computer} is {state}")
+}
+
+pub(super) const NOT_ON_WINDOWS: &str = "Windows can’t run sandboxes yet";
+
+/// What setting a computer up gets, and what a sandbox there can't reach.
+/// `this` is whether it is the one the person is at.
+pub(super) fn set_up_on(computer: &str, this: bool, platform: Platform) -> String {
+    match (platform, this) {
+        (Platform::Macos, true) => format!(
+            "Each sandbox is a Linux machine of its own on {computer}. It can’t reach your files, \
+             your other programs or your home network."
+        ),
+        (Platform::Macos, false) => format!(
+            "Each sandbox is a Linux machine of its own on {computer}. It can’t reach {computer}’s \
+             files, its other programs or the network {computer} is on."
+        ),
+        (_, true) => format!(
+            "Each sandbox is a machine of its own on {computer}. It can’t reach your files or the \
+             network {computer} is on."
+        ),
+        (_, false) => format!(
+            "Each sandbox is a machine of its own on {computer}. It can’t reach {computer}’s files \
+             or the network {computer} is on."
+        ),
+    }
+}
+
+pub(super) const DOWNLOADS: &str = "Downloads about 1 GB, once.";
+
+/// What turning them off on a computer takes with it. `unpushed` is how many
+/// of them have work that is nowhere else, as far as each has said.
+pub(super) fn turning_off_deletes(count: usize, used_gb: u32, unpushed: usize) -> String {
+    let (what, whose) = match count {
+        0 => return "It has none now.".to_owned(),
+        1 => ("sandbox and its chats".to_owned(), "it"),
+        count => (format!("{count} sandboxes and their chats"), "them"),
+    };
+    let frees = match used_gb {
+        0 => String::new(),
+        gb => format!(", and frees {gb} GB"),
+    };
+    let work = match (unpushed, count) {
+        (0, _) => format!("Work in {whose} that isn’t pushed goes too."),
+        (_, 1) => "Work in it isn’t pushed:".to_owned(),
+        (unpushed, _) => format!("Work in {unpushed} of them isn’t pushed:"),
+    };
+    format!("This deletes its {what}{frees}. {work}")
+}
 pub(super) const NONE_IDLE: &str = "All of them are working.";
 
 /// What git is signed in to, among the programs sandboxes are.
@@ -217,9 +253,11 @@ pub(super) fn server_unready(server: &str, downloaded: Option<u32>) -> String {
 
 /// A chat's reason as a list has room for it, and who can do something about
 /// it; none for what does not stop its agent. `from` is whether it is known
-/// from when it can start: that time comes after the words.
+/// from when it can start: that time comes after the words. The provider is
+/// called as in a sentence it `starts`, and within one.
 pub(super) fn stopped(
     trouble: SandboxTrouble,
+    starts: &str,
     provider: &str,
     from: bool,
 ) -> Option<(StoppedBy, String)> {
@@ -235,10 +273,10 @@ pub(super) fn stopped(
         SandboxTrouble::ServerOffline => format!("Starts when {provider} is back"),
         SandboxTrouble::ServerGettingReady => format!("Starts when {provider} is ready"),
         SandboxTrouble::SignIn => format!("Reconnect {provider}"),
-        SandboxTrouble::Plan | SandboxTrouble::Refused => format!("{provider} won’t start this"),
-        SandboxTrouble::NeedsPro => format!("{provider} needs amux Pro"),
+        SandboxTrouble::Plan | SandboxTrouble::Refused => format!("{starts} won’t start this"),
+        SandboxTrouble::NeedsPro => format!("{starts} needs amux Pro"),
         SandboxTrouble::NeverAnswered => "Its sandbox didn’t start".to_owned(),
-        SandboxTrouble::Gone => gone(provider).trim_end_matches('.').to_owned(),
+        SandboxTrouble::Gone => gone(starts).trim_end_matches('.').to_owned(),
         SandboxTrouble::Unspecified
         | SandboxTrouble::SetUpFailed
         | SandboxTrouble::OutOfMemory
@@ -462,6 +500,25 @@ pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
     lines.collect()
 }
 
+/// The same in a line, for a list of several sandboxes.
+pub(super) fn unpushed_in_short(work: &[wire::UnpushedWork]) -> Option<String> {
+    let sum = |of: fn(&wire::UnpushedWork) -> u32| work.iter().map(of).sum::<u32>();
+    let commits = sum(|at| at.branches.iter().map(|branch| branch.commits).sum());
+    let parts = [
+        (commits, "commit", "commits"),
+        (sum(|at| at.changed_files), "changed file", "changed files"),
+        (sum(|at| at.stashes), "stash", "stashes"),
+    ];
+    let parts = parts.into_iter().filter(|(count, ..)| *count > 0);
+    let mut parts: Vec<_> = parts
+        .map(|(count, one, many)| counted(count, one, many))
+        .collect();
+    if work.iter().any(|at| !at.unknown.is_empty()) {
+        parts.push("something Git couldn’t read".to_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 pub(crate) const NOTHING_UNPUSHED: &str = "Everything in it is pushed.";
 pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:";
 pub(crate) const CANNOT_LOOK: &str =
@@ -522,16 +579,10 @@ pub(crate) fn held_program(id: &str) -> Held {
 }
 
 pub(crate) fn held_key(kind: ProviderKind) -> Held {
-    let url = match kind {
-        ProviderKind::Boat => Some("https://boat.dev/dashboard?tab=api-keys"),
-        ProviderKind::Sprites => Some("https://fly.io/dashboard/personal/sprites/tokens"),
-        ProviderKind::E2b => Some("https://console.e2b.dev/?tab=keys"),
-        ProviderKind::Server => None,
-    };
     Held {
         name: format!("{} key", kind.name()),
         detail: "Delete the old key there, make another, and connect again here.".to_owned(),
-        url,
+        url: kind.cloud().map(|cloud| cloud.key_page),
     }
 }
 
@@ -626,5 +677,35 @@ mod tests {
             ["1 commit on no branch", "Anything Git couldn’t read"]
         );
         assert!(unpushed(&[]).is_empty());
+    }
+
+    #[test]
+    fn what_turning_a_computer_off_loses_is_counted() {
+        let of = turning_off_deletes;
+        assert_eq!(of(0, 3, 0), "It has none now.");
+        assert_eq!(
+            of(7, 38, 2),
+            "This deletes its 7 sandboxes and their chats, and frees 38 GB. Work in 2 of them \
+             isn’t pushed:"
+        );
+        assert_eq!(
+            of(1, 0, 0),
+            "This deletes its sandbox and its chats. Work in it that isn’t pushed goes too."
+        );
+        let work = wire::UnpushedWork {
+            changed_files: 2,
+            branches: ["a", "b"]
+                .map(|name| wire::UnpushedBranch {
+                    name: name.into(),
+                    commits: 2,
+                })
+                .into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            unpushed_in_short(&[work]).as_deref(),
+            Some("4 commits, 2 changed files")
+        );
+        assert_eq!(unpushed_in_short(&[]), None);
     }
 }

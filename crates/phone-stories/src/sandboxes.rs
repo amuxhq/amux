@@ -139,11 +139,11 @@ fn the_page(screens: &Screens) {
     at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
     at.show(screens, "sandboxes.page");
     let page = at.p.app.screen().pages.sandboxes.as_ref();
-    let disconnect = page.expect("the page is open").providers[0]
-        .button
-        .clone()
-        .expect("an account can be");
-    at.p.press(&disconnect.act);
+    let runs = page.expect("the page is open").providers.iter();
+    let mut runs = runs.flat_map(|group| &group.rows);
+    let boat = runs.find(|row| row.name == "boat");
+    let disconnect = boat.expect("it is connected").menu[0].act.clone();
+    at.p.press(&disconnect);
     at.show(screens, "sandboxes.disconnect");
 }
 

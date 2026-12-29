@@ -4,8 +4,8 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    AddsFile, Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice,
-    SandboxSheet, SandboxWait, SandboxesAct, SignInRow, UnknownRow,
+    AddsFile, Amount, CanRun, ProviderGroup, ProviderRow, RepositoryRow, SandboxButton,
+    SandboxNotice, SandboxSheet, SandboxWait, SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, FieldId, Why};
 use app_desk::DeskScreen;
@@ -58,12 +58,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
         notice_card(&notice)
     });
     parts.extend(yours);
-    let connected = page.providers.iter().map(|it| provider(it, now));
-    let offers = page.offers.iter().map(provider_offer);
-    parts.push(match page.providers.is_empty() {
-        true => group("Where They Run", offers, ""),
-        false => column([group("Where They Run", connected, ""), card(offers)]).gap(10.0),
-    });
+    parts.extend(page.providers.iter().map(|at| providers(at, now)));
     if !page.repositories.is_empty() {
         let rows = page.repositories.iter().map(repository);
         parts.push(group("Repositories", rows, ""));
@@ -82,21 +77,39 @@ fn quiet(it: &SandboxButton) -> El<Do> {
     small_button(&it.label, Tone::Quiet, offer(&it.act))
 }
 
+/// In one line, where a computer was just set up or added.
+pub(crate) fn can_run(it: &CanRun) -> El<Do> {
+    let said = two_lines(it.title.clone(), it.detail.clone());
+    card([listed(
+        device_tile(icons::SANDBOX, TILE),
+        said,
+        [quiet(&it.set_up)],
+    )])
+}
+
 pub(crate) fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let mut kids = vec![tile, said.grow()];
     kids.extend(end);
     row(kids).gap(12.0).pad_xy(14.0, 10.0)
 }
 
-fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
+/// What sandboxes run on or could, a card for each kind.
+pub(crate) fn providers(it: &ProviderGroup, now: &Now) -> El<Do> {
+    let rows = it.rows.iter().map(|it| provider(it, now));
+    group(&it.title, rows, it.foot.as_deref().unwrap_or_default())
+}
+
+pub(crate) fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
     let ink = if it.failed { CAUTION } else { SECONDARY };
     let stands = row([
         maybe(it.at_work.then_some("Getting ready"), |said| {
             spinner(said).stiff()
         }),
-        words(span(it.account.clone(), SMALL, ink)),
+        words(span(it.line.clone(), SMALL, ink)),
     ]);
-    let name = words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1);
+    // One that can't is there to say why, and is nothing to choose.
+    let ink = if it.cannot { SECONDARY } else { TEXT };
+    let name = words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1);
     let note = maybe(it.note.as_ref(), |note| {
         words(span(note.clone(), SMALL, SECONDARY))
     });
@@ -109,8 +122,9 @@ fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
     let button = maybe(it.button.as_ref(), |button| {
         quiet(button).name(format!("{} {}", button.label, it.name))
     });
+    let icon = it.computer.map_or(icons::CLOUD, ui_parts::devices::icon);
     let line = listed(
-        device_tile(icons::SANDBOX, TILE),
+        device_tile(icon, TILE),
         column([name, stands.gap(6.0), note]).gap(2.0),
         [button, more],
     )
@@ -123,29 +137,6 @@ fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
         ]),
         None => line,
     }
-}
-
-pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
-    let connect = maybe(it.connect.as_ref(), |connect| {
-        quiet(connect).name(format!("{} {}", connect.label, it.name))
-    });
-    // One that can't is there to say why, and is nothing to choose.
-    let ink = if it.connect.is_some() {
-        TEXT
-    } else {
-        SECONDARY
-    };
-    listed(
-        device_tile(icons::SANDBOX, TILE),
-        // What it costs is never cut short.
-        column([
-            words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1),
-            words(span(it.about.clone(), SMALL, SECONDARY)),
-        ])
-        .gap(2.0),
-        [connect],
-    )
-    .name(&*it.name)
 }
 
 pub(crate) fn more_for(name: &str, does: Vec<Item<Do>>) -> El<Do> {
@@ -452,7 +443,14 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         column([maybe(it.command_words.as_ref(), plain), line]).gap(8.0)
     });
     let amounts = maybe((!it.amounts.is_empty()).then_some(&it.amounts), |all| {
-        card(all.iter().map(amount))
+        let foot = maybe(it.foot.as_ref(), |foot| {
+            words(span(foot.clone(), SMALL, SECONDARY))
+        });
+        column([card(all.iter().map(amount)), foot]).gap(8.0)
+    });
+    let losses = maybe((!it.losses.is_empty()).then_some(&it.losses), |all| {
+        let rows = all.iter();
+        card(rows.map(|(chat, loses)| two_lines(chat.clone(), loses.clone()).pad_xy(14.0, 10.0)))
     });
     let files = it.files.iter().map(|(path, text)| {
         let text = code(text.clone(), CODE, PROSE).leading(3.0).wraps();
@@ -489,7 +487,10 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         };
         button(&one.label, tone, offer(&one.act))
     });
-    let mut end = vec![space(), harmless(&away.label, offer(&away.act))];
+    let aside = maybe(it.aside.as_ref(), |one| {
+        button(&one.label, Tone::Quiet, offer(&one.act))
+    });
+    let mut end = vec![aside, space(), harmless(&away.label, offer(&away.act))];
     end.extend(does);
     let shown = column([
         words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
@@ -498,6 +499,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         }),
         shown_code,
         amounts,
+        losses,
         run,
         maybe((!it.files.is_empty()).then_some(files), |files| files),
         ticks,

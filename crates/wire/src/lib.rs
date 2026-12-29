@@ -248,6 +248,7 @@ pub mod agents;
 mod authority;
 mod caller_header;
 mod capabilities;
+pub mod clouds;
 pub mod codex;
 mod error;
 mod experimental_entry;
@@ -815,6 +816,22 @@ impl Platform {
         matches!(self, Platform::Ios | Platform::Android)
     }
 
+    /// What the computer a person is at goes by among their others, which go
+    /// by their names. None for a phone.
+    pub fn this(self) -> Option<ThisComputer> {
+        let (name, starts, within) = match self {
+            Platform::Macos => ("This Mac", "This Mac", "this Mac"),
+            Platform::Linux => ("This Computer", "This computer", "this computer"),
+            Platform::Windows => ("This PC", "This PC", "this PC"),
+            Platform::Ios | Platform::Android | Platform::Unspecified => return None,
+        };
+        Some(ThisComputer {
+            name,
+            starts,
+            within,
+        })
+    }
+
     /// What a person calls a device that runs it.
     fn device_word(self) -> Option<&'static str> {
         match self {
@@ -826,6 +843,15 @@ impl Platform {
             Platform::Unspecified => None,
         }
     }
+}
+
+/// "This Mac", as it is written where a name stands by itself, where it starts
+/// a sentence, and within one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThisComputer {
+    pub name: &'static str,
+    pub starts: &'static str,
+    pub within: &'static str,
 }
 
 /// A device's name without the ".local" a Mac adds to it on its own

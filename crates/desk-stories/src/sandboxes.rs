@@ -154,6 +154,8 @@ pub const SCENES: &[Scene] = &[
     setting_up,
     deleting,
     a_lost_device,
+    this_mac,
+    this_mac_runs_them,
     their_servers,
     setting_a_server_up,
     a_server_for_an_administrator,
@@ -169,11 +171,11 @@ fn the_page(screens: &Screens) {
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.page");
     let page = at.window.app.screen().pages.sandboxes.as_ref();
-    let disconnect = page.expect("the page is open").providers[0]
-        .button
-        .clone()
-        .expect("an account can be");
-    at.window.press(&disconnect.act);
+    let runs = page.expect("the page is open").providers.iter();
+    let mut runs = runs.flat_map(|group| &group.rows);
+    let boat = runs.find(|row| row.name == "boat");
+    let disconnect = boat.expect("it is connected").menu[0].act.clone();
+    at.window.press(&disconnect);
     at.show(screens, "sandboxes.disconnect");
 }
 
@@ -398,6 +400,27 @@ fn a_server(says: wire::SandboxServer) -> (Boxed, Machine) {
 fn type_password(at: &mut Boxed, text: &str) {
     let field = FieldId::SandboxKey(at.window.profile());
     at.window.app.type_into(&field, text);
+}
+
+/// The Mac in front: before it runs any, and once it does.
+fn this_mac(screens: &Screens) {
+    let mut at = boxed(|at| at.on = true);
+    shown::offered_here(&mut at.window.w, at.mac);
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.show(screens, "sandboxes.this-computer");
+    at.does(SandboxesAct::SetUpServer(ByteKey(at.mac.host_id())));
+    at.show(screens, "sandboxes.this-computer-set-up");
+}
+
+fn this_mac_runs_them(screens: &Screens) {
+    let mut at = boxed(|at| at.on = true);
+    shown::held_here(&mut at.window.w, at.mac);
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.show(screens, "sandboxes.this-computer-on");
+    at.does(SandboxesAct::ChangeServer(ByteKey(at.mac.host_id())));
+    at.show(screens, "sandboxes.this-computer-change");
+    at.does(SandboxesAct::TurnOffServer(ByteKey(at.mac.host_id())));
+    at.show(screens, "sandboxes.this-computer-turn-off");
 }
 
 /// The person's own servers beside boat, each as it stands.

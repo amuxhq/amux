@@ -33,12 +33,13 @@ use std::collections::{BTreeSet, VecDeque};
 use connect::Connecting;
 use files::RepositoryFiles;
 pub(crate) use proposal::proposed;
+pub use server::CanRun;
 use server::Choosing;
-pub(crate) use server::{may_yet_say, set_up_on, stay_on};
+pub(crate) use server::{can_run, may_yet_say, stay_on};
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
-    AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
+    AddsFile, Amount, FileTick, ProviderGroup, ProviderRow, RepositoryRow, SandboxSheet,
     SandboxesAround, SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
@@ -313,15 +314,9 @@ impl<'a> Known<'a> {
     }
 
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
-        use ProviderKind::{Boat, E2b, Sprites};
         match self.provider(id) {
             Some(at) => ProviderKind::of(at.kind()),
-            None => {
-                let called = self.was_called(id)?;
-                [Boat, Sprites, E2b]
-                    .into_iter()
-                    .find(|it| it.name() == called)
-            }
+            None => ProviderKind::of(wire::clouds::typed(self.was_called(id)?)?.kind),
         }
     }
 
@@ -337,11 +332,26 @@ impl<'a> Known<'a> {
         name.filter(|name| !name.is_empty())
     }
 
-    /// What a provider is called: the company, or the server's own name;
-    /// with its account where two are with one company.
+    /// The words for the computer the person is at, where that is the
+    /// provider.
+    fn this(self, id: &[u8]) -> Option<wire::ThisComputer> {
+        let here = self.fleet?.here()?;
+        (here.host_id() == id).then(|| here.platform().this())?
+    }
+
+    /// What a provider is called where its name stands by itself: the
+    /// company, or the computer's own name; with its account where two are
+    /// with one company.
     pub(crate) fn provider_name(self, id: &[u8]) -> String {
+        if let Some(this) = self.this(id) {
+            return this.name.to_owned();
+        }
         let Some(at) = self.provider(id) else {
-            return self.was_called(id).unwrap_or("The provider").to_owned();
+            let host = self.fleet.and_then(|fleet| Some((fleet, fleet.host(id)?)));
+            return match host {
+                Some((fleet, host)) => fleet.device_name(host),
+                None => self.was_called(id).unwrap_or("The provider").to_owned(),
+            };
         };
         let Some(kind) = ProviderKind::of(at.kind()) else {
             return at.label.clone();
@@ -359,6 +369,31 @@ impl<'a> Known<'a> {
             true => format!("{} ({})", kind.name(), at.label),
             false => kind.name().to_owned(),
         }
+    }
+
+    /// The same in a sentence, which it `starts` or doesn't.
+    pub(crate) fn computer(self, id: &[u8], starts: bool) -> String {
+        match self.this(id) {
+            Some(this) if starts => this.starts.to_owned(),
+            Some(this) => this.within.to_owned(),
+            None => self.provider_name(id),
+        }
+    }
+
+    /// The person's own computer each sandbox is on, of those on one.
+    pub(crate) fn run_on(self) -> std::collections::BTreeMap<Vec<u8>, Vec<u8>> {
+        let on = self.said.sandboxes.iter().filter_map(|one| {
+            let server = &self.provider(&one.provider_id)?.server_host_id;
+            (!server.is_empty()).then(|| (one.sandbox_id.clone(), server.clone()))
+        });
+        on.collect()
+    }
+
+    /// The title of the chat a sandbox is for.
+    fn chat_name(self, sandbox: &[u8]) -> Option<String> {
+        let chat = self.chat_of(sandbox)?;
+        let agent = self.fleet?.agent(&chat)?;
+        Some(ui_state::shown_name(agent).to_owned())
     }
 
     /// The chat a sandbox is for: the oldest of its own.

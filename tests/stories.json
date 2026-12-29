@@ -159,7 +159,7 @@
     },
     {
       "name": "onboarding.repositories",
-      "shows": "The folders Claude Code and Codex ran in lately, offered as repositories, one unticked, and whether to bring in the recent chats started in them outside amux.",
+      "shows": "The folders Claude Code and Codex ran in lately, offered as repositories, one unticked, whether to bring in the recent chats started in them outside amux, and that this computer can run sandboxes.",
       "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
@@ -662,6 +662,36 @@
       "name": "sandboxes.replace",
       "shows": "What the lost device had, and where to replace each.",
       "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.this-computer",
+      "shows": "The computer in front, which could run sandboxes, over the person’s others and the companies.",
+      "clients": ["terminal", "desktop"],
+      "why": "A phone runs no sandboxes itself."
+    },
+    {
+      "name": "sandboxes.this-computer-set-up",
+      "shows": "Turning them on for it: how much they may have, and no password on a Mac.",
+      "clients": ["terminal", "desktop"],
+      "why": "A phone runs no sandboxes itself."
+    },
+    {
+      "name": "sandboxes.this-computer-on",
+      "shows": "The same once it runs them: what is in use, and how many are awake.",
+      "clients": ["terminal", "desktop"],
+      "why": "A phone runs no sandboxes itself."
+    },
+    {
+      "name": "sandboxes.this-computer-change",
+      "shows": "Changing how much sandboxes on it may have, beside what they use, with the way to turn them off.",
+      "clients": ["terminal", "desktop"],
+      "why": "A phone runs no sandboxes itself."
+    },
+    {
+      "name": "sandboxes.this-computer-turn-off",
+      "shows": "Asking before they are turned off there, with the work that isn’t pushed.",
+      "clients": ["terminal", "desktop"],
+      "why": "A phone runs no sandboxes itself."
     },
     {
       "name": "sandboxes.servers",

@@ -2,7 +2,7 @@
 //! says on its own entry, and the sheet that sets one up, changes what its
 //! sandboxes have, or turns them off.
 
-use vm_core::{Amounts, SANDBOX_GB, administrators_command};
+use vm_core::{Amounts, administrators_command};
 use wire::sandbox_server::Standing;
 use wire::{
     ByteKey, HostEntry, Platform, RootAccess, SandboxPower, SandboxServer, SetUpServerOutcome,
@@ -10,16 +10,14 @@ use wire::{
 
 use super::view::{Amount, SheetField};
 use super::{
-    Known, ProviderKind, ProviderOffer, ProviderRow, SandboxButton, SandboxSheet, Sandboxes,
-    SandboxesAct, SizeChoice, words,
+    Known, ProviderRow, SandboxButton, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words,
 };
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
 use crate::{Offer, Why};
 
-/// Set up for as many sandboxes as this at once, where there is the room.
-const SANDBOXES: [u32; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20, 24, 32, 48, 64];
-/// For a server too small for one of the usual size.
-const LESS_MEMORY_GB: [u32; 4] = [2, 3, 4, 6];
+const MEMORY_GB: [u32; 17] = [
+    2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512,
+];
 const DISK_GB: [u32; 14] = [
     20, 30, 50, 70, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000,
 ];
@@ -62,10 +60,13 @@ enum Stage {
     Failed(String),
 }
 
-/// What a server says of itself, while it can be asked about it.
+/// What a computer of the person's says of itself, this one among them.
 pub(super) fn said(host: &HostEntry) -> Option<&SandboxServer> {
-    let is_server = host.trusted().is_some() && !host.is_sandbox();
-    host.sandbox_server.as_ref().filter(|_| is_server)
+    host.sandbox_server.as_ref().filter(|_| is_theirs(host))
+}
+
+fn is_theirs(host: &HostEntry) -> bool {
+    (host.here() || host.trusted().is_some()) && !host.is_sandbox()
 }
 
 /// Whether a server just paired could still say that it can run them.
@@ -77,17 +78,32 @@ pub(crate) fn may_yet_say(profile: &ProfileId, host: &[u8], told: &Told) -> bool
     host.is_none_or(|host| host.platform() == Platform::Linux && host.sandbox_server.is_none())
 }
 
-/// Turns them on there, where that can be done and nobody has.
-pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<SandboxButton> {
+/// That a computer just set up or added can run sandboxes, and the button that
+/// has it do so.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct CanRun {
+    pub title: String,
+    pub detail: String,
+    pub set_up: SandboxButton,
+}
+
+/// None where that can't be done, or somebody has.
+pub(crate) fn can_run(profile: &ProfileId, host: &[u8], told: &Told) -> Option<CanRun> {
     let known = Known::of(profile, told)?;
     let host = known.fleet?.host(host)?;
     let can = matches!(said(host)?.standing, Some(Standing::Offered(_)));
-    can.then(|| SandboxButton {
-        label: "Set Up".to_owned(),
-        act: super::ready(
-            profile,
-            SandboxesAct::SetUpServer(ByteKey(host.host_id().to_vec())),
+    let set_up = SandboxesAct::SetUpServer(ByteKey(host.host_id().to_vec()));
+    let there = if host.here() { "here" } else { "there" };
+    can.then(|| CanRun {
+        title: format!(
+            "{} can run sandboxes too",
+            known.computer(host.host_id(), true)
         ),
+        detail: format!("Give an agent a machine of its own {there}"),
+        set_up: SandboxButton {
+            label: "Set Up".to_owned(),
+            act: super::ready(profile, set_up),
+        },
     })
 }
 
@@ -117,13 +133,6 @@ pub(super) fn getting_ready(held: &wire::SandboxesHeld) -> Option<String> {
             ("", None) => "Getting ready".to_owned(),
             (problem, _) => format!("Trying again: {problem}"),
         })
-}
-
-fn at_once(memory_gb: u32) -> String {
-    match memory_gb / SANDBOX_GB {
-        0 | 1 => "One sandbox awake at a time".to_owned(),
-        count => format!("{} sandboxes awake at once", words::how_many(count)),
-    }
 }
 
 impl Choosing {
@@ -332,29 +341,116 @@ impl Sandboxes {
         }
     }
 
-    /// How a server that sandboxes run on stands, and what there is to do
-    /// with it.
-    pub(super) fn server_row(&self, profile: &ProfileId, known: Known<'_>, it: &mut ProviderRow) {
-        it.account = ProviderKind::Server.about().to_owned();
-        let host = known.fleet.and_then(|fleet| fleet.host(&it.provider.0));
-        let (Some(host), Some(held)) = (host, known.held(&it.provider.0)) else {
-            return;
+    /// The person's own computers, this one first, and after the others those
+    /// that can't.
+    pub(super) fn computers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderRow> {
+        let hosts = known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let mut rows: Vec<_> = hosts
+            .filter(|host| is_theirs(host))
+            .filter_map(|host| Some((host.here(), self.computer(profile, known, host)?)))
+            .collect();
+        // One of theirs that is unpaired is known by its sandboxes still.
+        let gone = known.said.providers.iter().filter(|at| {
+            at.kind() == wire::SandboxProviderKind::Server
+                && !rows.iter().any(|(_, row)| row.provider.0 == at.provider_id)
+        });
+        let gone: Vec<_> = gone
+            .map(|at| {
+                let name = known.provider_name(&at.provider_id);
+                let line = words::free(&name, Platform::Unspecified);
+                let row = ProviderRow {
+                    computer: Some(Platform::Linux),
+                    notice: known.provider_notice(profile, &at.provider_id, self),
+                    ..ProviderRow::new(at.provider_id.clone(), name, line)
+                };
+                (false, row)
+            })
+            .collect();
+        rows.extend(gone);
+        rows.sort_by_key(|(here, row)| (!here, row.cannot, row.name.to_lowercase()));
+        rows.into_iter().map(|(_, row)| row).collect()
+    }
+
+    /// None for one that has not said yet whether it can.
+    fn computer(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        host: &HostEntry,
+    ) -> Option<ProviderRow> {
+        let id = || ByteKey(host.host_id().to_vec());
+        let listed = known.provider(host.host_id()).is_some();
+        let mut it = ProviderRow {
+            computer: Some(host.platform()),
+            notice: known.provider_notice(profile, host.host_id(), self),
+            ..ProviderRow::new(
+                host.host_id().to_vec(),
+                known.provider_name(host.host_id()),
+                words::free(&known.computer(host.host_id(), false), host.platform()),
+            )
         };
-        let ready = format!(
-            "{} GB of memory, {} GB of disk",
-            held.memory_gb, held.disk_gb
-        );
+        let there = |label: &str, act| Some(self.there(profile, host, label, act));
+        match said(host).and_then(|said| said.standing.as_ref()) {
+            None if host.platform() == Platform::Windows => {
+                (it.line, it.cannot) = (words::NOT_ON_WINDOWS.to_owned(), true);
+            }
+            // It is one of them, and out of reach.
+            None if listed => {}
+            None => return None,
+            Some(Standing::Offered(at)) if at.failed.is_empty() => {
+                it.button = there("Set Up", SandboxesAct::SetUpServer(id()));
+            }
+            Some(Standing::Offered(at)) => {
+                (it.line, it.failed) = (format!("Couldn’t be set up: {}", at.failed), true);
+                it.button = there("Try Again", SandboxesAct::SetUpServer(id()));
+            }
+            Some(Standing::Cannot(why)) => (it.line, it.cannot) = (why.clone(), true),
+            Some(Standing::HeldFor(account)) => {
+                it.line =
+                    format!("Runs sandboxes for {account} already, and can’t for two accounts");
+                it.cannot = true;
+            }
+            // What it holds is shared once somebody says whose it is.
+            Some(Standing::Held(_)) if !listed && !host.here() => {
+                let yours = SandboxesAct::Yours {
+                    device: id(),
+                    yours: true,
+                };
+                it.line = "Runs sandboxes already".to_owned();
+                it.button = Some(self.button(profile, "It’s Mine", yours));
+            }
+            Some(Standing::Held(held)) => self.holds(profile, known, host, held, &mut it),
+        }
+        Some(it)
+    }
+
+    /// How a computer that sandboxes run on stands, and what there is to do
+    /// with it.
+    fn holds(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        host: &HostEntry,
+        held: &wire::SandboxesHeld,
+        it: &mut ProviderRow,
+    ) {
         let preparing = getting_ready(held).filter(|_| host.reachable());
         it.at_work = preparing.is_some();
         if it.at_work {
             // Its line says so.
             it.notice = None;
         }
-        it.account = preparing.unwrap_or(ready);
+        it.line = preparing.unwrap_or_else(|| {
+            let used = format!("{} of {} GB in use", held.used_memory_gb, held.memory_gb);
+            match held.awake {
+                0 => "None is awake now".to_owned(),
+                awake => format!("{used} · {awake} awake"),
+            }
+        });
         if held.by_administrator {
             it.note = Some(format!(
                 "Set up by an administrator of {}, who can change it or turn it off.",
-                it.name
+                known.computer(host.host_id(), false)
             ));
             return;
         }
@@ -367,66 +463,18 @@ impl Sandboxes {
         .into();
     }
 
-    /// The paired servers that aren't among what sandboxes run on: those that
-    /// could be, and those that can't, with why.
-    pub(super) fn servers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderOffer> {
-        let hosts = known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
-        let others = hosts.filter(|host| known.provider(host.host_id()).is_none());
-        others
-            .filter_map(|host| {
-                let id = || ByteKey(host.host_id().to_vec());
-                let set_up =
-                    |label| self.there(profile, host, label, SandboxesAct::SetUpServer(id()));
-                let (about, connect, failed) = match said(host)?.standing.as_ref()? {
-                    Standing::Offered(at) if at.failed.is_empty() => {
-                        let about = ProviderKind::Server.about().to_owned();
-                        (about, Some(set_up("Set Up")), false)
-                    }
-                    Standing::Offered(at) => {
-                        let about = format!("Couldn’t be set up: {}", at.failed);
-                        (about, Some(set_up("Try Again")), true)
-                    }
-                    Standing::Cannot(why) => (format!("Can’t run sandboxes. {why}"), None, false),
-                    Standing::HeldFor(account) => {
-                        let about = format!(
-                            "Runs sandboxes for {account} already, and can’t for two accounts"
-                        );
-                        (about, None, false)
-                    }
-                    // What it holds is shared once somebody says whose it is.
-                    Standing::Held(_) => {
-                        let yours = SandboxesAct::Yours {
-                            device: id(),
-                            yours: true,
-                        };
-                        let about = "Runs sandboxes already".to_owned();
-                        (about, Some(self.button(profile, "It’s Mine", yours)), false)
-                    }
-                };
-                let offered = matches!(said(host)?.standing, Some(Standing::Offered(_)));
-                Some(ProviderOffer {
-                    kind: ProviderKind::Server,
-                    server: Some(id()),
-                    name: host.name().to_owned(),
-                    about,
-                    connect,
-                    choose: offered.then(|| format!("Set Up {}…", host.name())),
-                    failed,
-                })
-            })
-            .collect()
-    }
-
     /// Fills the sheet that sets a server up or changes it.
     pub(super) fn server_sheet(
         &self,
         profile: &ProfileId,
+        known: Known<'_>,
         it: &Choosing,
         host: &HostEntry,
         sheet: &mut SandboxSheet,
     ) -> Option<()> {
         let said = said(host)?;
-        let name = host.name();
+        let name = &*known.computer(host.host_id(), false);
+        let title = known.provider_name(host.host_id());
         let to = it.chosen(said)?;
         let button = |label: &str, act| self.button(profile, label, act);
         let give = |act| match it.waits() {
@@ -437,50 +485,52 @@ impl Sandboxes {
             Some(Standing::Held(held)) => Some(held),
             _ => None,
         };
-        if !it.changes {
-            sheet.words.push(format!(
-                "Each sandbox is a machine of its own on {name}. It can’t reach {name}’s files or \
-                 the network {name} is on."
-            ));
+        match it.changes {
+            true => {
+                sheet.title = format!("Sandboxes on {title}");
+                let off = SandboxesAct::TurnOffServer(ByteKey(host.host_id().to_vec()));
+                sheet.aside = Some(self.there(profile, host, "Turn Off…", off));
+            }
+            false => {
+                sheet.title = format!("Set Up {title}");
+                let what = words::set_up_on(name, host.here(), host.platform());
+                sheet.words.push(what);
+                sheet.foot =
+                    (host.platform() == Platform::Macos).then(|| words::DOWNLOADS.to_owned());
+            }
         }
-        sheet.title = match it.changes {
-            true => format!("Change {name}"),
-            false => format!("Set Up {name}"),
-        };
-        let awake = match held.map_or(0, |held| held.awake) {
-            0 => String::new(),
-            1 => ". One is awake now".to_owned(),
-            count => format!(". {} are awake now", words::how_many(count)),
-        };
-        let whole = SANDBOXES.map(|count| count * SANDBOX_GB);
-        let memory = LESS_MEMORY_GB.into_iter().chain(whole);
-        let less = said.most_memory_gb < 2 * SANDBOX_GB;
-        let least = if less { LESS_MEMORY_GB[0] } else { SANDBOX_GB };
-        let has = held.map_or(0, |held| held.disk_gb);
-        let disk_said = match held {
+        let memory_said = match held {
+            None => "Sandboxes take what they use, up to this between them".to_owned(),
+            Some(held) if held.awake == 0 => "None is awake now".to_owned(),
             Some(held) => format!(
-                "{} GB used. Another {} GB is free",
+                "{} GB in use by {} that {} awake",
+                held.used_memory_gb,
+                held.awake,
+                if held.awake == 1 { "is" } else { "are" }
+            ),
+        };
+        let disk_said = match held {
+            None => format!("As they fill. {} GB free", said.free_disk_gb),
+            Some(held) => format!(
+                "{} GB in use. {} GB free",
                 held.used_disk_gb, said.free_disk_gb
             ),
-            None => format!(
-                "{} GB free. Can grow later, but not shrink",
-                said.free_disk_gb
-            ),
         };
+        let used = held.map_or(0, |held| held.used_disk_gb);
         // Some is left for the server itself.
-        let most_disk = has + said.free_disk_gb.saturating_sub(10);
+        let most_disk = used + said.free_disk_gb.saturating_sub(10);
         sheet.amounts = vec![
             Amount {
                 name: "Memory".to_owned(),
-                said: format!("{}{awake}", at_once(to.memory_gb)),
-                choices: choices(memory, least, said.most_memory_gb, to.memory_gb, |gb| {
+                said: memory_said,
+                choices: choices(MEMORY_GB, 2, said.most_memory_gb, to.memory_gb, |gb| {
                     give(SandboxesAct::GiveMemory(gb))
                 }),
             },
             Amount {
                 name: "Disk".to_owned(),
                 said: disk_said,
-                choices: choices(DISK_GB, has.max(20), most_disk, to.disk_gb, |gb| {
+                choices: choices(DISK_GB, used.max(20), most_disk, to.disk_gb, |gb| {
                     give(SandboxesAct::GiveDisk(gb))
                 }),
             },

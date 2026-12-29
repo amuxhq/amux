@@ -425,13 +425,10 @@ impl ProfileRuntime {
         });
         match account {
             Some(server) if server.kind() == SandboxProviderKind::Server => server.label,
-            account => match account.map(|account| account.kind()) {
-                Some(SandboxProviderKind::Boat) => "boat",
-                Some(SandboxProviderKind::Sprites) => "Fly Sprites",
-                Some(SandboxProviderKind::E2b) => "E2B",
-                _ => "Sandbox",
+            account => {
+                let cloud = account.and_then(|account| wire::clouds::cloud(account.kind()));
+                cloud.map_or("Sandbox", |cloud| cloud.name).to_owned()
             }
-            .to_owned(),
         }
     }
 

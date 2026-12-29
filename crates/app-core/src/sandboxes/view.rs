@@ -18,9 +18,7 @@ pub struct SandboxesPage {
     pub loading: bool,
     /// What a sandbox is, while nothing is connected.
     pub about: Option<String>,
-    pub providers: Vec<ProviderRow>,
-    /// Those that can be connected.
-    pub offers: Vec<ProviderOffer>,
+    pub providers: Vec<ProviderGroup>,
     pub repositories: Vec<RepositoryRow>,
     pub sign_ins: Vec<SignInRow>,
     /// Said under the sign-ins.
@@ -33,39 +31,62 @@ pub struct SandboxesPage {
     pub unknown_title: Option<String>,
 }
 
+/// What sandboxes run on, and could, the same wherever it is listed: the
+/// person's own computers, or the clouds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProviderGroup {
+    pub title: String,
+    pub rows: Vec<ProviderRow>,
+    /// Said under it.
+    pub foot: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderRow {
+    /// Its provider's id; for a company that is not connected, its name.
     pub provider: ByteKey,
-    pub kind: Option<ProviderKind>,
+    /// What it is, for one of the person's own computers. A cloud otherwise.
+    pub computer: Option<wire::Platform>,
     pub name: String,
-    /// The account, as the provider names it; or how a server stands.
-    pub account: String,
-    /// The server is getting ready, and nobody has to do anything.
+    /// How it stands: what it is like, whose account it is, what is in use
+    /// there, or why it can't.
+    pub line: String,
+    /// It is getting ready, and nobody has to do anything.
     pub at_work: bool,
     /// The line is about something that went wrong.
     pub failed: bool,
+    /// It can't run them, and is there to say why.
+    pub cannot: bool,
     pub notice: Option<SandboxNotice>,
-    /// Asks first. A server is there for as long as sandboxes are on there.
+    /// Has sandboxes run on it.
     pub button: Option<SandboxButton>,
-    /// What else there is to do with it.
+    /// What there is to do with one they run on.
     pub menu: Vec<SandboxButton>,
     /// Who else changes it, where this person can't.
     pub note: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct ProviderOffer {
-    pub kind: ProviderKind,
-    /// Which of the person's own it is.
-    pub server: Option<ByteKey>,
-    pub name: String,
-    pub about: String,
-    /// None on a server that can't.
-    pub connect: Option<SandboxButton>,
-    /// The same in a new agent's menu, "Connect boat…", where it goes there.
-    pub choose: Option<String>,
-    /// It was tried, and `about` is why it isn't one.
-    pub failed: bool,
+impl ProviderRow {
+    /// Its button in a menu of several: "Connect boat…".
+    pub fn choose(&self) -> Option<String> {
+        Some(format!("{} {}…", self.button.as_ref()?.label, self.name))
+    }
+
+    pub(super) fn new(provider: Vec<u8>, name: String, line: String) -> Self {
+        Self {
+            provider: ByteKey(provider),
+            computer: None,
+            name,
+            line,
+            at_work: false,
+            failed: false,
+            cannot: false,
+            notice: None,
+            button: None,
+            menu: Vec::new(),
+            note: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +196,8 @@ pub struct SandboxSheet {
     pub code: Option<String>,
     /// How much of a server they may have.
     pub amounts: Vec<Amount>,
+    /// Said under those.
+    pub foot: Option<String>,
     /// To be run on a server, and what is said over it.
     pub command: Option<String>,
     pub command_words: Option<String>,
@@ -184,6 +207,8 @@ pub struct SandboxSheet {
     pub ticks_title: Option<String>,
     pub ticks: Vec<FileTick>,
     pub adds: Option<AddsFile>,
+    /// What would be lost: in which chat, and how much of it.
+    pub losses: Vec<(String, String)>,
     pub field: Option<SheetField>,
     /// What is on its way.
     pub working: Option<String>,
@@ -192,6 +217,8 @@ pub struct SandboxSheet {
     pub buttons: Vec<SandboxButton>,
     /// The first loses something for good.
     pub loses: bool,
+    /// Another thing to do with what the sheet is about, apart from those.
+    pub aside: Option<SandboxButton>,
     pub put_away: SandboxButton,
 }
 
@@ -233,27 +260,67 @@ pub struct SandboxesAround {
 }
 
 impl Sandboxes {
-    /// What there is to connect for somebody starting an agent.
-    pub(crate) fn offers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderOffer> {
-        let accounts = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
-        let has = |kind: ProviderKind| {
-            let mut providers = known.said.providers.iter();
-            providers.any(|at| at.kind() == kind.wire())
-        };
-        let accounts = accounts.into_iter().filter(|kind| !has(*kind));
-        let offers = accounts.map(|kind| ProviderOffer {
-            kind,
-            server: None,
-            name: kind.name().to_owned(),
-            about: kind.about().to_owned(),
-            connect: Some(self.button(profile, "Connect", SandboxesAct::Connect(kind))),
-            choose: Some(format!("Connect {}…", kind.name())),
-            failed: false,
+    /// What sandboxes run on and could: this device and the person's others,
+    /// and then the companies, those connected and those not.
+    pub(crate) fn providers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderGroup> {
+        let clouds = wire::clouds::CLOUDS.iter().flat_map(|cloud| {
+            let held = known.said.providers.iter();
+            let held = held.filter(|at| at.kind() == cloud.kind);
+            let mut rows: Vec<_> = held.map(|at| self.account(profile, known, at)).collect();
+            if let (true, Some(kind)) = (rows.is_empty(), ProviderKind::of(cloud.kind)) {
+                rows.push(ProviderRow {
+                    button: Some(self.button(profile, "Connect", SandboxesAct::Connect(kind))),
+                    ..ProviderRow::new(
+                        cloud.name.into(),
+                        cloud.name.to_owned(),
+                        kind.traits().to_owned(),
+                    )
+                });
+            }
+            rows
         });
-        let servers = self.servers(profile, known).into_iter();
-        // What costs nothing more comes first.
-        let servers = servers.filter(|it| it.choose.is_some());
-        servers.chain(offers).collect()
+        let group = |title: &str, rows| ProviderGroup {
+            title: title.to_owned(),
+            rows,
+            foot: None,
+        };
+        let mut groups = vec![
+            group("On Your Devices", self.computers(profile, known)),
+            group("In the Cloud", clouds.collect()),
+        ];
+        groups.retain(|group| !group.rows.is_empty());
+        groups
+    }
+
+    /// A company's account that sandboxes run on.
+    fn account(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        at: &wire::SandboxProviderStatus,
+    ) -> ProviderRow {
+        let id = || ByteKey(at.provider_id.clone());
+        let all = known.said.sandboxes.iter();
+        let there = all.filter(|one| one.provider_id == at.provider_id);
+        let awake = there.filter(|one| super::once::is_awake(one)).count();
+        let line = [
+            Some(at.label.clone()).filter(|label| !label.is_empty()),
+            (awake > 0).then(|| format!("{awake} awake")),
+        ];
+        let line: Vec<String> = line.into_iter().flatten().collect();
+        let line = match line.is_empty() {
+            true => "Connected".to_owned(),
+            false => line.join(" · "),
+        };
+        ProviderRow {
+            notice: known.provider_notice(profile, &at.provider_id, self),
+            menu: vec![self.button(profile, "Disconnect…", SandboxesAct::Disconnect(id()))],
+            ..ProviderRow::new(
+                at.provider_id.clone(),
+                known.provider_name(&at.provider_id),
+                line,
+            )
+        }
     }
 
     pub fn page(&self, profile: &ProfileId, told: &Told) -> SandboxesPage {
@@ -262,7 +329,6 @@ impl Sandboxes {
             loading: true,
             about: None,
             providers: Vec::new(),
-            offers: Vec::new(),
             repositories: Vec::new(),
             sign_ins: Vec::new(),
             reads_everything: words::READS_EVERYTHING.to_owned(),
@@ -275,32 +341,8 @@ impl Sandboxes {
         };
         let said = known.said;
         page.loading = false;
-        page.about = said.providers.is_empty().then(|| {
-            "A sandbox is a machine of its own for one piece of work. Its agent goes on with \
-             your devices off."
-                .to_owned()
-        });
-        page.providers = (said.providers.iter())
-            .map(|at| self.provider(profile, known, at))
-            .collect();
-        let (failed, offers): (Vec<_>, _) =
-            (self.offers(profile, known).into_iter()).partition(|it| it.failed);
-        page.providers
-            .extend(failed.into_iter().map(|it| ProviderRow {
-                provider: it.server.unwrap_or_default(),
-                kind: Some(it.kind),
-                name: it.name,
-                account: it.about,
-                at_work: false,
-                failed: true,
-                notice: None,
-                button: it.connect,
-                menu: Vec::new(),
-                note: None,
-            }));
-        page.offers = offers;
-        let cannot = self.servers(profile, known).into_iter();
-        page.offers.extend(cannot.filter(|it| it.choose.is_none()));
+        page.about = (said.providers.is_empty()).then(|| words::WHAT_ONE_IS.to_owned());
+        page.providers = self.providers(profile, known);
         page.repositories = (said.repositories.iter())
             .map(|at| self.repository(profile, known, at))
             .collect();
@@ -331,35 +373,6 @@ impl Sandboxes {
         page.unknown_title =
             (!page.unknown.is_empty()).then(|| words::from_another_setup(page.unknown.len()));
         page
-    }
-
-    fn provider(
-        &self,
-        profile: &ProfileId,
-        known: Known<'_>,
-        at: &wire::SandboxProviderStatus,
-    ) -> ProviderRow {
-        let id = || ByteKey(at.provider_id.clone());
-        let mut it = ProviderRow {
-            provider: id(),
-            kind: ProviderKind::of(at.kind()),
-            name: known.provider_name(&at.provider_id),
-            account: at.label.clone(),
-            at_work: false,
-            failed: false,
-            notice: known.provider_notice(profile, &at.provider_id, self),
-            button: None,
-            menu: Vec::new(),
-            note: None,
-        };
-        match it.kind {
-            Some(ProviderKind::Server) => self.server_row(profile, known, &mut it),
-            _ => {
-                let disconnect = self.button(profile, "Disconnect", SandboxesAct::Disconnect(id()));
-                it.button = Some(disconnect);
-            }
-        }
-        it
     }
 
     fn repository(
@@ -573,17 +586,20 @@ impl Sandboxes {
             words: Vec::new(),
             code: None,
             amounts: Vec::new(),
+            foot: None,
             command: None,
             command_words: None,
             files: Vec::new(),
             ticks_title: None,
             ticks: Vec::new(),
             adds: None,
+            losses: Vec::new(),
             field: None,
             working: None,
             problem: None,
             buttons: Vec::new(),
             loses: false,
+            aside: None,
             put_away: button("Cancel", SandboxesAct::PutAwaySheet),
         };
         let provider = |id: &[u8]| {
@@ -752,21 +768,29 @@ impl Sandboxes {
                 sheet.put_away.label = "Done".to_owned();
             }
             Sheet::Server(it) => {
-                let host = known?.fleet?.host(&it.host)?;
-                self.server_sheet(profile, it, host, &mut sheet)?;
+                let known = known?;
+                let host = known.fleet?.host(&it.host)?;
+                self.server_sheet(profile, known, it, host, &mut sheet)?;
             }
             Sheet::TurnOff(id) => {
-                sheet.title = format!("Turn Off Sandboxes on {}?", provider(id));
-                sheet.words.push(match known.map_or(0, |known| known.count_on(id)) {
-                    0 => "It has none now.".to_owned(),
-                    1 => "This deletes its sandbox and the sandbox’s chats, with any work that \
-                          isn’t pushed."
-                        .to_owned(),
-                    count => format!(
-                        "This deletes its {count} sandboxes and their chats, with any work that \
-                         isn’t pushed."
-                    ),
-                });
+                let known = known?;
+                sheet.title = format!("Turn Off Sandboxes on {}?", known.provider_name(id));
+                let there = known.said.sandboxes.iter();
+                let there = there.filter(|one| one.provider_id == *id);
+                sheet.losses = there
+                    .filter_map(|one| {
+                        let loses = words::unpushed_in_short(&one.unpushed)?;
+                        let named = known.chat_name(&one.sandbox_id);
+                        let repository = || words::repository(&one.repository).to_owned();
+                        Some((named.unwrap_or_else(repository), loses))
+                    })
+                    .collect();
+                let used_gb = known.held(id).map_or(0, |held| held.used_disk_gb);
+                sheet.words.push(words::turning_off_deletes(
+                    known.count_on(id),
+                    used_gb,
+                    sheet.losses.len(),
+                ));
                 sheet.loses = true;
                 sheet
                     .buttons

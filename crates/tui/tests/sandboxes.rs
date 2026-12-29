@@ -25,8 +25,8 @@ fn a_providers_key_is_pasted_and_sent_and_never_shows() {
         at.keys.insert("qwboat_secret".to_owned());
     });
     seen.press('w');
-    seen.click_on("+ boat");
-    assert!(seen.shows("Connect boat"), "{}", seen.text());
+    seen.click_on("Fly Sprites");
+    assert!(seen.shows("Connect Fly Sprites"), "{}", seen.text());
     // The letters of home and of the leader are the key's.
     seen.typed("qw");
     seen.paste("boat_secret");
@@ -34,7 +34,11 @@ fn a_providers_key_is_pasted_and_sent_and_never_shows() {
     assert!(text.contains(&"•".repeat(13)), "{text}");
     assert!(!text.contains("secret") && !text.contains("qw"), "{text}");
     seen.code(KeyCode::Enter);
-    assert!(!seen.shows("Connect boat"), "it was taken: {}", seen.text());
+    assert!(
+        !seen.shows("Connect Fly Sprites"),
+        "it was taken: {}",
+        seen.text()
+    );
 }
 
 #[test]

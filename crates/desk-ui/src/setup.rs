@@ -31,6 +31,7 @@ use crate::forms::{check_square, link, tick};
 use crate::marks::provider_mark;
 use crate::pairing::{asked_others, number, under_way, waits_for};
 use crate::qr::qr;
+use crate::sandboxes::can_run;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::words::fleet::folder;
@@ -857,6 +858,9 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
         ),
         column([list, target]).gap(10.0).pads([18.0, 0.0, 0.0, 0.0]),
         column([bring_in]).pads([16.0, 0.0, 0.0, 0.0]),
+        maybe(it.sandboxes.as_ref(), |can| {
+            column([can_run(can).most_width(440.0)]).pads([16.0, 0.0, 0.0, 0.0])
+        }),
     ])
 }
 

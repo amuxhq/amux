@@ -4,8 +4,8 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    FileTick, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet, SandboxesAct,
-    SandboxesPage, SizeChoice,
+    CanRun, FileTick, ProviderGroup, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
+    SandboxesAct, SandboxesPage, SizeChoice,
 };
 use app_core::{Act, ByteKey, FieldId, Offer};
 use app_term::{Needs, TermIntent};
@@ -110,12 +110,12 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
     if let Some(asks) = &it.asks {
         doc.para(asks, MARGIN, theme.text());
         let names = it.offers.iter().map(|one| str_width(&one.name));
-        let labels = it.offers.iter().filter_map(|one| one.connect.as_ref());
+        let labels = it.offers.iter().filter_map(|one| one.button.as_ref());
         let labels = labels.map(|one| str_width(&one.label) + "[]".len());
         let names_at = UNDER + labels.max().unwrap_or(0) + 2;
         let column = names_at + names.max().unwrap_or(0) + 2;
         for one in &it.offers {
-            let Some(connect) = &one.connect else {
+            let Some(connect) = &one.button else {
                 continue;
             };
             doc.line().put("  ", theme.muted());
@@ -123,7 +123,7 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
             doc.pad_to(names_at)
                 .put(&one.name, theme.text())
                 .pad_to(column)
-                .put(&one.about, theme.muted());
+                .put(&one.line, theme.muted());
         }
     }
     if let Some(first) = &it.first {
@@ -148,6 +148,14 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
     doc
 }
 
+/// In one line, where a computer was just set up or added.
+pub(super) fn can_run(doc: &mut Doc, it: &CanRun) {
+    let theme = doc.theme;
+    doc.line()
+        .put(&it.title, theme.text())
+        .offer("set up sandboxes", &it.set_up.act);
+}
+
 pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
     let theme = doc.theme;
     doc.blank().line().put("Sandboxes", theme.emphasis());
@@ -164,63 +172,17 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
         doc.para(&one.detail, MARGIN, theme.muted());
         buttons(doc, [&one.yes, &one.no]);
     }
-    let names = page.providers.iter().map(|one| &one.name);
-    let names = names
+    let rows = page.providers.iter().flat_map(|group| &group.rows);
+    let names = rows
+        .map(|one| &one.name)
         .chain(page.repositories.iter().map(|one| &one.name))
         .chain(page.sign_ins.iter().map(|one| &one.name))
         .chain(page.unknown.iter().map(|one| &one.name));
-    let offered = page.offers.iter().map(|one| 2 + str_width(&one.name));
-    let widest = names.map(|name| str_width(name)).chain(offered).max();
+    let widest = names.map(|name| str_width(name)).max();
     let widest = widest.unwrap_or(0);
     let column = MARGIN + widest.min(doc.width / 3) + 3;
-    doc.heading("Where they run");
-    for one in &page.providers {
-        let ink = match one.failed {
-            true => theme.warning(),
-            false => theme.muted(),
-        };
-        let name = (one.name.as_str(), theme.text());
-        named(doc, name, column, (&one.account, ink), |doc| {
-            match (&one.button, one.failed) {
-                (Some(again), true) => doc.offer(&verb(again), &again.act),
-                (Some(disconnect), false) => doc.careful(&verb(disconnect), &disconnect.act),
-                (None, _) => doc,
-            };
-            for does in &one.menu {
-                let words = verb(does);
-                let words = words.trim_end_matches('…');
-                match does.act.ready() {
-                    Some(Act::Sandboxes(_, SandboxesAct::TurnOffServer(_))) => {
-                        doc.careful(words, &does.act)
-                    }
-                    _ => doc.offer(words, &does.act),
-                };
-            }
-        });
-        if let Some(note) = &one.note {
-            doc.para(note, UNDER, theme.faint());
-        }
-        if let Some(it) = &one.notice {
-            notice(doc, it, UNDER);
-        }
-    }
-    for one in &page.offers {
-        let (sign, ink) = match one.connect {
-            Some(_) => ("+", theme.muted()),
-            None => (" ", theme.faint()),
-        };
-        let name = format!("{sign} {}", one.name);
-        named(
-            doc,
-            (&name, ink),
-            column,
-            (&one.about, theme.faint()),
-            |doc| {
-                if let Some(connect) = &one.connect {
-                    doc.offer(&verb(connect), &connect.act);
-                }
-            },
-        );
+    for group in &page.providers {
+        providers(doc, group, column);
     }
     if !page.repositories.is_empty() {
         doc.heading("Repositories");
@@ -251,6 +213,48 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
                 .offer(&verb(&one.recover), &one.recover.act)
                 .careful(&verb(&one.delete), &one.delete.act);
         }
+    }
+}
+
+/// What sandboxes run on or could, a group for each kind.
+fn providers(doc: &mut Doc, group: &ProviderGroup, column: usize) {
+    let theme = doc.theme;
+    doc.heading(&group.title);
+    for one in &group.rows {
+        let ink = match (one.failed, one.cannot) {
+            (true, _) => theme.warning(),
+            (_, true) => theme.faint(),
+            _ => theme.muted(),
+        };
+        let name = match one.cannot {
+            true => theme.faint(),
+            false => theme.text(),
+        };
+        named(doc, (&one.name, name), column, (&one.line, ink), |doc| {
+            if let Some(button) = &one.button {
+                doc.offer(&verb(button), &button.act);
+            }
+            for does in &one.menu {
+                let words = verb(does);
+                let words = words.trim_end_matches('…');
+                match does.act.ready() {
+                    Some(Act::Sandboxes(
+                        _,
+                        SandboxesAct::TurnOffServer(_) | SandboxesAct::Disconnect(_),
+                    )) => doc.careful(words, &does.act),
+                    _ => doc.offer(words, &does.act),
+                };
+            }
+        });
+        if let Some(note) = &one.note {
+            doc.para(note, UNDER, theme.faint());
+        }
+        if let Some(it) = &one.notice {
+            notice(doc, it, UNDER);
+        }
+    }
+    if let Some(foot) = &group.foot {
+        doc.para(foot, MARGIN, theme.faint());
     }
 }
 
@@ -344,6 +348,13 @@ pub(super) fn sheet(
         sizes(doc, &one.choices);
         doc.para(&one.said, UNDER, theme.muted());
     }
+    if let Some(foot) = &it.foot {
+        doc.blank().para(foot, MARGIN, theme.muted());
+    }
+    for (chat, loses) in &it.losses {
+        doc.blank().para(chat, UNDER, theme.text());
+        doc.para(loses, UNDER, theme.muted());
+    }
     if let Some(words) = &it.command_words {
         doc.blank().para(words, MARGIN, theme.text());
     }
@@ -406,9 +417,13 @@ pub(super) fn sheet(
         false => 0,
     };
     doc.blank();
-    buttons(doc, it.buttons.iter().chain([&it.put_away]));
+    buttons(
+        doc,
+        it.buttons.iter().chain([&it.put_away]).chain(&it.aside),
+    );
     if doc.asking.is_none() {
         doc.asking = match it.loses {
+            // The way out comes last there.
             true => doc.stops().len().checked_sub(1),
             false => Some(first),
         };

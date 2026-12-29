@@ -319,8 +319,8 @@ pub(crate) fn view(
                         named(What::Named { name, detail }, one.chosen, &one.pick)
                     });
                     let more = sandbox.offers.iter().filter_map(|one| {
-                        let (name, detail) = (one.choose.clone()?, one.about.clone());
-                        let connect = &one.connect.as_ref()?.act;
+                        let (name, detail) = (one.choose()?, one.line.clone());
+                        let connect = &one.button.as_ref()?.act;
                         Some(named(What::Connect { name, detail }, false, connect))
                     });
                     on.chain(more).collect()

@@ -396,8 +396,10 @@ impl Told {
                 if let (Follow::Sandboxes(profile), Response::Sandboxes(said)) = (follow, &said) {
                     let proposed = crate::sandboxes::proposed(said);
                     let fleet = self.fleets.get(profile).map(|fleet| &fleet.state);
-                    let stopped = crate::sandboxes::Known { said, fleet }.stopped();
+                    let known = crate::sandboxes::Known { said, fleet };
+                    let (stopped, run_on) = (known.stopped(), known.run_on());
                     of_sandboxes.push((profile.clone(), FleetMsg::SetUps(proposed)));
+                    of_sandboxes.push((profile.clone(), FleetMsg::RunOn(run_on)));
                     of_sandboxes.push((profile.clone(), FleetMsg::Stopped(stopped)));
                 }
                 whole.newest = Some(said);

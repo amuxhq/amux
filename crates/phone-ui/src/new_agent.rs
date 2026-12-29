@@ -21,7 +21,7 @@ use gui::window::accesskit::Role;
 use ui_parts::fleet::{self, Stands};
 use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
-use ui_parts::said::{dated, device, offer};
+use ui_parts::said::{Now, dated, device, offer};
 use ui_parts::{new_agent as says, notices, writing};
 
 use crate::controls::{Tone, button, cross, tick};
@@ -31,7 +31,7 @@ use crate::look::*;
 use crate::rows::{
     AFTER_LEAD, BETWEEN_PARTS, PLAIN, chevron, group, header, line, margin, section,
 };
-use crate::sandboxes::{notice_panel, provider_offer};
+use crate::sandboxes::{notice_panel, provider};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
@@ -58,7 +58,7 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let asking = asking(view).map(|said| note(look, &said, MUTED));
     let stands = column(asking.into_iter().chain(stands).collect::<Vec<_>>());
     let stands = stands.gap(6.0).pad_xy(MARGIN, 0.0);
-    let sandbox = maybe(view.sandbox.as_ref(), |it| sandbox_needs(look, it));
+    let sandbox = maybe(view.sandbox.as_ref(), |it| sandbox_needs(look, it, app.now));
     let notice = maybe(view.notice.as_ref(), |notice| {
         column([notice_panel(look, &dated(notice, app.now))]).pad_xy(FLOATS_IN, 0.0)
     });
@@ -220,8 +220,8 @@ fn of_sandbox(look: &Look, sandbox: &NewSandboxView) -> Vec<El<Do>> {
         }
         let more = sandbox.offers.iter();
         on.extend(more.filter_map(|it| {
-            let connect = offer(&it.connect.as_ref()?.act);
-            Some(item(it.choose.clone()?, false, connect).more(Some(it.about.clone())))
+            let connect = offer(&it.button.as_ref()?.act);
+            Some(item(it.choose()?, false, connect).more(Some(it.line.clone())))
         }));
         chooses(look, "Runs On", None, now, MUTED, on)
     });
@@ -229,10 +229,10 @@ fn of_sandbox(look: &Look, sandbox: &NewSandboxView) -> Vec<El<Do>> {
 }
 
 /// What a sandbox needs before it can start, or what happens first.
-fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
+fn sandbox_needs(look: &Look, sandbox: &NewSandboxView, now: &Now) -> El<Do> {
     if let Some(asks) = &sandbox.asks {
         let offers = sandbox.offers.iter();
-        let offers = offers.map(|it| provider_offer(look, it));
+        let offers = offers.map(|it| provider(look, it, now));
         let offers = group(look, AFTER_LEAD, offers);
         return column([header(look, asks), offers]).gap(4.0);
     }

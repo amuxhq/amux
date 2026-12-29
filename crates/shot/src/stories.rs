@@ -266,6 +266,20 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.delete", sandboxes::delete),
         story("sandboxes.lost", sandboxes::lost),
         story("sandboxes.replace", sandboxes::replace),
+        story("sandboxes.this-computer", sandboxes::this_computer),
+        story(
+            "sandboxes.this-computer-set-up",
+            sandboxes::this_computer_set_up,
+        ),
+        story("sandboxes.this-computer-on", sandboxes::this_computer_on),
+        story(
+            "sandboxes.this-computer-change",
+            sandboxes::this_computer_change,
+        ),
+        story(
+            "sandboxes.this-computer-turn-off",
+            sandboxes::this_computer_turn_off,
+        ),
         whole("sandboxes.servers", sandboxes::servers),
         story("sandboxes.server-set-up", sandboxes::server_set_up),
         story(

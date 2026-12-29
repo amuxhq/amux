@@ -87,7 +87,7 @@ pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
             .map_err(crate::refused)?,
     }
     get_ready(&mut news, &me).await?;
-    println!("✓ This Mac can run sandboxes. Start one: amux new --sandbox \"What to do\"");
+    println!("✓ This Mac can run sandboxes. {}", super::START_ONE);
     Ok(())
 }
 

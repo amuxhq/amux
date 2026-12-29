@@ -4,7 +4,7 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
+    Amount, ProviderGroup, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
     SandboxWait, SandboxesPage, SignInRow, UnknownRow,
 };
 use app_core::{ByteKey, FieldId};
@@ -55,13 +55,8 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
         ])
         .gap(8.0)
     };
-    let connected = page_of
-        .providers
-        .iter()
-        .map(|it| provider(look, it, app.now));
-    let offers = page_of.offers.iter().map(|it| provider_offer(look, it));
-    let runs = connected.chain(offers).collect();
-    parts.push(part("Where They Run", runs, nothing()));
+    let runs = page_of.providers.iter();
+    parts.extend(runs.map(|at| providers(look, at, app.now)));
     if !page_of.repositories.is_empty() {
         let rows = page_of.repositories.iter().map(|it| repository(look, it));
         parts.push(
@@ -137,7 +132,11 @@ fn acts_in(look: &Look, inset: f32, lead: El<Do>, what: [El<Do>; 2], does: Vec<E
 }
 
 fn boxed_mark(look: &Look) -> El<Do> {
-    mark(icons::SANDBOX, look.grown(LEAD).min(32.0), MUTED)
+    lead_mark(look, icons::SANDBOX)
+}
+
+fn lead_mark(look: &Look, icon: gui::brush::Drawing) -> El<Do> {
+    mark(icon, look.grown(LEAD).min(32.0), MUTED)
 }
 
 pub fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
@@ -150,13 +149,27 @@ pub fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
     ]
 }
 
-fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
+/// What sandboxes run on or could, a list for each kind.
+pub fn providers(look: &Look, it: &ProviderGroup, now: &Now) -> El<Do> {
+    let rows = it.rows.iter().map(|it| provider(look, it, now));
+    column([
+        section(look, &it.title, None),
+        group(look, AFTER_LEAD, rows),
+        maybe(it.foot.as_ref(), |foot| {
+            margin([words(span(foot.clone(), look.detail, MUTED))])
+        }),
+    ])
+    .gap(8.0)
+}
+
+pub fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
     let ink = if it.failed { REMOVED } else { MUTED };
-    let [name, stands] = two(look, &it.name, &it.account, ink);
+    let icon = it.computer.map_or(icons::CLOUD, ui_parts::devices::icon);
+    let [name, stands] = two(look, &it.name, &it.line, ink);
     let stands = match it.at_work {
         true => row([
             dot(MUTED).stiff(),
-            words(span(it.account.clone(), look.detail, MUTED)),
+            words(span(it.line.clone(), look.detail, MUTED)),
         ])
         .gap(8.0),
         false => stands,
@@ -167,7 +180,7 @@ fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
     let row = match it.menu.is_empty() {
         true => acts(
             look,
-            boxed_mark(look),
+            lead_mark(look, icon),
             [name, column([stands, note]).gap(2.0)],
             (it.button.iter())
                 .map(|button| small(look, button, &it.name, INK))
@@ -178,12 +191,12 @@ fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
             let does = does.map(|it| Item::new(it.label.clone(), offer(&it.act)));
             line(
                 look,
-                boxed_mark(look),
+                lead_mark(look, icon),
                 column([name, stands]).gap(2.0),
                 mark(icons::ELLIPSIS, look.grown(20.0).min(30.0), MUTED),
             )
             .held(HELD)
-            .name(format!("{}, {}", it.name, it.account))
+            .name(format!("{}, {}", it.name, it.line))
             .menu(does.collect())
         }
     };
@@ -195,17 +208,6 @@ fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
         None => row,
     };
     row.id(&it.provider.0)
-}
-
-pub fn provider_offer(look: &Look, it: &ProviderOffer) -> El<Do> {
-    acts(
-        look,
-        boxed_mark(look),
-        two(look, &it.name, &it.about, MUTED),
-        (it.connect.iter())
-            .map(|connect| small(look, connect, &it.name, INK))
-            .collect(),
-    )
 }
 
 /// The whole row opens the menu of what there is to do with it, the size of
@@ -430,6 +432,20 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
     if !it.amounts.is_empty() {
         let amounts = it.amounts.iter().map(|it| amount(look, it));
         content.push(ruled(look, PAD, amounts).fill(SUNKEN).round(CONTROL));
+        let foot = it.foot.as_ref();
+        content.extend(foot.map(|foot| words(span(foot.clone(), look.detail, MUTED))));
+    }
+    if !it.losses.is_empty() {
+        let losses = it.losses.iter().map(|(chat, loses)| {
+            line_in(
+                look,
+                PAD,
+                nothing(),
+                column(two(look, chat, loses, MUTED)),
+                nothing(),
+            )
+        });
+        content.push(ruled(look, PAD, losses).fill(SUNKEN).round(CONTROL));
     }
     content.extend(it.command_words.iter().map(quiet));
     content.extend(it.command.as_ref().map(|command| {
@@ -498,7 +514,9 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         }
         None => {
             content.extend(problem);
-            let mut foot: Vec<_> = working.into_iter().chain(does).collect();
+            let aside = it.aside.as_ref();
+            let aside = aside.map(|one| button(look, &one.label, Tone::Beside, offer(&one.act)));
+            let mut foot: Vec<_> = working.into_iter().chain(does).chain(aside).collect();
             foot.push(away);
             foot
         }

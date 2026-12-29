@@ -122,8 +122,47 @@ pub fn left_over(theme: Theme) -> Shown {
 
 pub fn disconnect(theme: Theme) -> Shown {
     let mut seen = on_the_page(theme, Sandboxes::in_use);
-    seen.code(KeyCode::Down);
+    // Past those that aren't connected.
+    for _ in 0..3 {
+        seen.code(KeyCode::Down);
+    }
     seen.press('d');
+    seen.into()
+}
+
+/// The Mac in front, before it runs any.
+pub fn this_computer(theme: Theme) -> Shown {
+    here(theme, shown::offered_here, None)
+}
+
+pub fn this_computer_set_up(theme: Theme) -> Shown {
+    here(theme, shown::offered_here, Some(SandboxesAct::SetUpServer))
+}
+
+pub fn this_computer_on(theme: Theme) -> Shown {
+    here(theme, shown::held_here, None)
+}
+
+pub fn this_computer_change(theme: Theme) -> Shown {
+    here(theme, shown::held_here, Some(SandboxesAct::ChangeServer))
+}
+
+pub fn this_computer_turn_off(theme: Theme) -> Shown {
+    here(theme, shown::held_here, Some(SandboxesAct::TurnOffServer))
+}
+
+fn here(
+    theme: Theme,
+    stands: fn(&mut World, Machine),
+    act: Option<fn(ByteKey) -> SandboxesAct>,
+) -> Shown {
+    let (mut seen, _) = boxed(theme, |at| at.on = true);
+    stands(&mut seen.w, seen.here);
+    seen.press('w');
+    if let Some(act) = act {
+        let id = ByteKey(seen.here.host_id());
+        does(&mut seen, act(id));
+    }
     seen.into()
 }
 
@@ -279,7 +318,7 @@ pub fn share_files(theme: Theme) -> Shown {
 
 // --- what is asked ---------------------------------------------------------------
 
-/// Boat, from the New Agent page.
+/// The first provider offered, from the New Agent page.
 fn connecting(theme: Theme) -> Seen {
     let mut seen = unconnected(theme);
     seen.code(KeyCode::Tab);
@@ -293,10 +332,10 @@ pub fn connect(theme: Theme) -> Shown {
 
 fn typed(theme: Theme) -> Seen {
     let mut seen = connecting(theme);
-    seen.typed("boat_not_a_key");
+    seen.typed("not_a_real_key");
     let key = FieldId::SandboxKey(ByteKey(seen.here.profile()));
     let written = seen.app.written(&key).text;
-    assert_eq!(written, "boat_not_a_key", "the field had the keys");
+    assert_eq!(written, "not_a_real_key", "the field had the keys");
     seen
 }
 

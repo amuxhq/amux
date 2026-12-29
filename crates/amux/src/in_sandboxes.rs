@@ -85,8 +85,8 @@ pub async fn list(client: &Client) -> Result<()> {
     }
     match &once::provider_names(&said, Some(&fleet))[..] {
         [] => println!(
-            "No sandboxes, and nothing to run them on yet. `amux sandbox connect boat` connects \
-             an account."
+            "No sandboxes, and nothing to run them on yet. `amux setup sandboxes` has this \
+             computer run them, and `amux sandbox connect` a company."
         ),
         names => println!("No sandboxes yet. New ones run on {}.", names.join(" or ")),
     }
@@ -134,7 +134,11 @@ fn named<'a>(said: &'a SubscribeSandboxesResponse, names: &[String], on: &str) -
     let kind = ProviderKind::typed(on).map(ProviderKind::wire);
     let named = |name: &str| name.eq_ignore_ascii_case(on);
     let mut found = (said.providers.iter().zip(names))
-        .filter(|(at, name)| named(name) || kind == Some(at.kind()))
+        // This computer is "this Mac" here, and goes by its name too.
+        .filter(|(at, name)| {
+            let its = at.kind() == wire::SandboxProviderKind::Server && named(&at.label);
+            named(name) || its || kind == Some(at.kind())
+        })
         .map(|(at, _)| &at.provider_id[..]);
     match (found.next(), found.next()) {
         (Some(id), None) => Ok(id),
@@ -171,7 +175,8 @@ pub async fn start(
     let names = once::provider_names(&said, Some(&fleet));
     let provider = match (on, &said.providers[..]) {
         (_, []) => bail!(
-            "nothing to run sandboxes on yet; `amux sandbox connect boat` connects an account"
+            "nothing to run sandboxes on yet; `amux setup sandboxes` has this computer run them, \
+             and `amux sandbox connect` a company"
         ),
         (Some(on), _) => Some(named(&said, &names, on)?),
         (None, [only]) => Some(&only.provider_id[..]),

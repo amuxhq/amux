@@ -4,12 +4,14 @@
 //! person's own `server:` where its service's socket is on this computer. Everything
 //! made is named `amux-test-…` and deleted, whatever comes of it. With a
 //! third word, what the provider answers is kept in the file it names
-//! (`sandbox_fakes::tape`).
+//! (`sandbox_fakes::tape`). With `--usage` it makes no machine, and only asks
+//! what the account charged since yesterday.
 
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use sandbox_core::provider::Since;
 use sandbox_fakes::checks::{Bench, Found, check, check_refused};
 use sandbox_fakes::tape::Recorder;
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
@@ -41,8 +43,17 @@ fn real(path: &str) -> &'static str {
     }
 }
 
+/// Writes what was recorded to `file`.
+fn keep(recorder: Option<&Recorder>, file: Option<&String>) {
+    if let (Some(recorder), Some(file)) = (recorder, file) {
+        let tape = serde_json::to_string_pretty(&recorder.tape()).expect("JSON");
+        std::fs::write(file, tape + "\n").expect("the tape is kept");
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
+    let only_usage = std::env::args().any(|arg| arg == "--usage");
     let args: Vec<String> = std::env::args()
         .skip(1)
         .filter(|arg| !arg.starts_with("--"))
@@ -84,6 +95,21 @@ async fn main() -> ExitCode {
         None => adapter,
     };
     let (real, refused) = (watched(real), watched(refused));
+    if only_usage {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |now| now.as_millis() as u64);
+        let day_ago = now - 24 * 60 * 60_000;
+        let since = Since {
+            today: now - 6 * 60 * 60_000,
+            week: day_ago,
+            month: day_ago,
+        };
+        let refused = refused.usage(since).await;
+        println!("another key: {refused:?}");
+        println!("{:?}\n{:?}", real.sizes().await, real.usage(since).await);
+        keep(recorder.as_deref(), tape);
+        return ExitCode::SUCCESS;
+    }
     // A server takes no key: who may ask is who is paired with it.
     let refused = match provider.as_str() {
         "server" => Found::default(),
@@ -99,10 +125,7 @@ async fn main() -> ExitCode {
     };
     let found = check(real.as_ref(), &bench).await;
     println!("{found}");
-    if let (Some(recorder), Some(file)) = (&recorder, tape) {
-        let tape = serde_json::to_string_pretty(&recorder.tape()).expect("JSON");
-        std::fs::write(file, tape + "\n").expect("the tape is kept");
-    }
+    keep(recorder.as_deref(), tape);
     match refused.wrong() + found.wrong() {
         0 => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,

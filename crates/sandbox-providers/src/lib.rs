@@ -16,7 +16,7 @@ pub use boat::Boat;
 pub use e2b::E2b;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    ProviderError, RunOutput, SavedCopy, Size,
+    ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 pub use server::Server;
 pub use sprites::Sprites;
@@ -29,6 +29,22 @@ pub trait SandboxProvider: Send + Sync {
 
     /// Whether the key is good, and whose it is.
     async fn check(&self) -> Result<Account, ProviderError>;
+
+    /// The sizes the account's plan has, smallest first.
+    async fn sizes(&self) -> Result<Vec<Size>, ProviderError> {
+        Ok(self.facts().sizes)
+    }
+
+    /// What was charged for amux's machines since each of those times, and what
+    /// is left. Whatever goes wrong here says nothing of the machines.
+    async fn usage(&self, _since: Since) -> Result<Usage, ProviderError> {
+        Ok(Usage::default())
+    }
+
+    /// Where the provider shows the bills of the account it calls `label`.
+    fn billing_page(&self, _label: &str) -> Option<String> {
+        None
+    }
 
     /// Every machine and copy whose name starts `amux-`, however many
     /// pages the provider answers in.

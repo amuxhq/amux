@@ -556,7 +556,8 @@ merge-main:
 # `just live sandboxes <provider> <file>` checks a provider of sandboxes on
 # its owner's account, with the key on the file's line `<provider>: <key>`
 # (`fly:` for Sprites); that costs what about eight starts of its machines
-# cost. A third word names a file to keep what the provider answered in.
+# cost. A third word names a file to keep what the provider answered in, and
+# `--usage` last asks only what it charged, which starts nothing.
 # `just live sandbox-stories` runs a story of sandboxes on real machines
 # (docs/SANDBOXES.md).
 # Its tests are programs of their own, not libtest's, so each runs here as

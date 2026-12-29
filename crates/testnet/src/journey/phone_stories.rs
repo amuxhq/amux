@@ -3159,11 +3159,14 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
     journey.screen("warmed")?;
     leave_chat(journey)?;
     journey.tap("bystander")?;
-    let drawn = journey.wait(
+    journey.wait(
         |drawn| drawn.says("Watching the logs.") && out_of_reach(drawn, "desk"),
         "the bystander's chat, with the desk away",
     )?;
-    if drawn.says("The logs are quiet.") {
+    // Read once the chat is at rest. While it slides in the list is still
+    // there under it, and the bystander's row says its newest words: those
+    // are on the agent's record, which any link to the desk brings.
+    if journey.look("not-warmed")?.says("The logs are quiet.") {
         return Err(
             "the bystander's chat was brought current by a push that named the asker".to_owned(),
         );

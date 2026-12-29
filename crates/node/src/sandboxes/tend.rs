@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{
-    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands, Trouble,
+    APPLY, Asked, At, Device, Do, Done, Entry, InLine, Next, NoToken, Seen, Stands,
 };
 use sandbox_core::places::Places;
 use sandbox_core::provider::{From, MachineName, ProviderError, Size};
@@ -13,12 +13,12 @@ use sandbox_core::tell::Tell;
 use sandbox_providers::SandboxProvider;
 use wire::{
     CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
-    SandboxPurpose, SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
+    SandboxPurpose, SandboxSize, SandboxState, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
 use super::unmade::is_settled;
-use super::{Runtime, Standing, Unit, tells};
+use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
@@ -136,7 +136,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         // One with no chat makes a copy or signs a program in, whose own page
         // says what stops it.
         let is_open = !is_deleted && sandbox.chat.is_some() && !is_settled(&sandbox);
-        let stop = tells::stop(standing.trouble).filter(|_| is_open);
+        let trouble = standing.trouble.filter(|_| is_open);
         // Its first message waits for it as any other does.
         let wanted = device.wants(&seen) || seen.has_task;
         let wait = me.launch().core.notify_delay_ms.max(0) as u64;
@@ -145,10 +145,10 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             if standing.up {
                 tells.is_up(unit.id);
             }
-            tells.stands(unit.id, stop, wanted, wait, now)
+            tells.stands(unit.id, trouble, wanted, wait, now)
         });
-        if let (Tell::Now, Some(stop)) = (tell, stop) {
-            me.tell_stopped(unit.id, sandbox.clone(), stop).await;
+        if let (Tell::Now, Some(trouble)) = (tell, trouble) {
+            me.tell_stopped(unit.id, sandbox.clone(), trouble).await;
         }
         let moved = unit.standing.send_if_modified(|held| {
             let moved = *held != standing;
@@ -158,7 +158,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         if moved {
             unit.moved.send_replace(());
             let stands = unit.standing.borrow().clone();
-            if !is_deleted && (stands.hopeless() || stands.never_answered()) {
+            if !is_deleted && stands.is_hopeless() {
                 let telling = super::family::will_not_report(runtime.clone(), unit.id, stands);
                 tokio::spawn(telling);
             }
@@ -320,20 +320,7 @@ impl std::convert::From<Stands> for Standing {
                 At::Asleep => SandboxPower::Asleep,
                 At::Gone => SandboxPower::Gone,
             },
-            trouble: match stands.trouble {
-                None => SandboxTrouble::Unspecified,
-                Some(Trouble::Gone) => SandboxTrouble::Gone,
-                Some(Trouble::SignIn) => SandboxTrouble::SignIn,
-                Some(Trouble::Plan) => SandboxTrouble::Plan,
-                Some(Trouble::NeedsPro) => SandboxTrouble::NeedsPro,
-                Some(Trouble::Refused) => SandboxTrouble::Refused,
-                Some(Trouble::NeverAnswered) => SandboxTrouble::NeverAnswered,
-                Some(Trouble::TooManyAwake) => SandboxTrouble::TooManyAwake,
-                Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
-                Some(Trouble::Busy) => SandboxTrouble::Busy,
-                Some(Trouble::ServerOffline) => SandboxTrouble::ServerOffline,
-                Some(Trouble::ServerGettingReady) => SandboxTrouble::ServerGettingReady,
-            },
+            trouble: stands.trouble,
             said: stands.said,
             quoted: stands.quoted,
             starts_from: stands.starts_from.map(|at| at as i64),

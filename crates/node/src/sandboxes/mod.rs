@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
 use prost::Message as _;
-use sandbox_core::device::Heard;
+use sandbox_core::device::{Heard, Trouble};
 use sandbox_core::places::Places;
 use sandbox_core::provider::Plan;
 use sandbox_core::tell::Tells;
@@ -61,7 +61,7 @@ pub(crate) use unmade::answer;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Standing {
     pub power: SandboxPower,
-    pub trouble: SandboxTrouble,
+    pub trouble: Option<Trouble>,
     /// What there is to say of the trouble.
     pub said: String,
     /// Those are the provider's or the sandbox's own words, and not amux's.
@@ -83,30 +83,32 @@ impl Standing {
     fn deleted() -> Self {
         Self {
             power: SandboxPower::Gone,
-            trouble: SandboxTrouble::Gone,
+            trouble: Some(Trouble::Gone),
             said: "it was deleted".into(),
             ..Self::default()
         }
     }
 
-    /// Waiting gets nowhere: the person has to do something first.
-    fn hopeless(&self) -> bool {
-        matches!(
-            self.trouble,
-            SandboxTrouble::Gone
-                | SandboxTrouble::SignIn
-                | SandboxTrouble::Plan
-                | SandboxTrouble::Refused
-                | SandboxTrouble::NeedsPro
-        )
+    fn is_hopeless(&self) -> bool {
+        self.trouble.is_some_and(Trouble::is_hopeless)
     }
-}
 
-impl Standing {
-    /// It never took what it was told, and is left until it is asked for
-    /// again.
-    fn never_answered(&self) -> bool {
-        self.trouble == SandboxTrouble::NeverAnswered
+    /// What is in its way, as clients are told it.
+    pub(crate) fn wire_trouble(&self) -> SandboxTrouble {
+        match self.trouble {
+            None => SandboxTrouble::Unspecified,
+            Some(Trouble::Gone) => SandboxTrouble::Gone,
+            Some(Trouble::SignIn) => SandboxTrouble::SignIn,
+            Some(Trouble::Plan) => SandboxTrouble::Plan,
+            Some(Trouble::NeedsPro) => SandboxTrouble::NeedsPro,
+            Some(Trouble::Refused) => SandboxTrouble::Refused,
+            Some(Trouble::NeverAnswered) => SandboxTrouble::NeverAnswered,
+            Some(Trouble::TooManyAwake) => SandboxTrouble::TooManyAwake,
+            Some(Trouble::StartsUsed) => SandboxTrouble::StartsUsed,
+            Some(Trouble::Busy) => SandboxTrouble::Busy,
+            Some(Trouble::ServerOffline) => SandboxTrouble::ServerOffline,
+            Some(Trouble::ServerGettingReady) => SandboxTrouble::ServerGettingReady,
+        }
     }
 }
 
@@ -491,7 +493,7 @@ async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::E
     let mut standing = unit.standing();
     want.heard().await;
     let stands = standing
-        .wait_for(|standing| standing.up || standing.hopeless() || standing.never_answered())
+        .wait_for(|standing| standing.up || standing.is_hopeless())
         .await
         .map(|standing| standing.clone())
         .unwrap_or_default();

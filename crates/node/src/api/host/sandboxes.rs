@@ -175,7 +175,7 @@ impl SandboxService for Sandboxes {
             let now = standing.borrow_and_update().clone();
             let response = WantAwakeResponse {
                 power: now.power as i32,
-                trouble: now.trouble as i32,
+                trouble: now.wire_trouble() as i32,
                 said: now.said,
             };
             Some((Ok(response), (standing, want)))

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message as _;
-use sandbox_core::device::Ms;
+use sandbox_core::device::{Ms, Trouble};
 use sandbox_core::provider::{CopyName, CopyRef, MachineName, Power, ProviderError, Size};
 use sandbox_core::setup::{AWAY, Begun, CLEAN, Clean, Copy, Ended, Id, Next, Run, Seen, is_due};
 use sandbox_guest::scripts;
@@ -21,9 +21,8 @@ use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
     AgentRef, ErrorCode, MakeCopyWork, PreparedCopy, SandboxConfig, SandboxPurpose, SandboxState,
-    SandboxStep, SandboxTrouble, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding,
-    SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal,
-    SharedSetUpScript, TellSetUpRequest,
+    SandboxStep, SetUpAnswer, SetUpProposal, SetUpRun, SetUpStanding, SharedSandbox, SharedSetUp,
+    SharedSetUpAnswered, SharedSetUpNo, SharedSetUpProposal, SharedSetUpScript, TellSetUpRequest,
 };
 
 use super::status::wire_size;
@@ -32,7 +31,6 @@ use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::SharedError;
-use crate::shared::devices::devices;
 use crate::shared::sandboxes::{
     ANSWERED, PROPOSAL, SCRIPT, SetUpAt, answered, has_no, is_older, no_name, proposal, proposals,
     sandboxes, script, set_up, set_ups, set_ups_of, taken_away_at,
@@ -284,7 +282,7 @@ async fn tells(runtime: &Runtime, run: &SetUpRun, failed: String) -> Result<(), 
     };
     let is_gone = |me: &ProfileRuntime| {
         let unit = me.sandboxes.get(sandbox);
-        let is_lost = |trouble| trouble == SandboxTrouble::Gone;
+        let is_lost = |trouble| trouble == Some(Trouble::Gone);
         me.is_deleted(sandbox) || unit.is_none_or(|unit| is_lost(unit.standing.borrow().trouble))
     };
     if is_gone(&*runtime.upgrade().ok_or_else(stops)?) {
@@ -397,12 +395,8 @@ impl ProfileRuntime {
         let unit = self.sandboxes.get(id);
         if let Some(unit) = &unit {
             let stands = unit.standing.borrow().clone();
-            let lost = [
-                SandboxTrouble::Gone,
-                SandboxTrouble::NeverAnswered,
-                SandboxTrouble::Refused,
-            ];
-            if lost.contains(&stands.trouble) {
+            let lost = |trouble: Trouble| trouble.is_hopeless() && !trouble.is_the_accounts();
+            if stands.trouble.is_some_and(lost) {
                 return Seen::Lost(stands.said);
             }
         }

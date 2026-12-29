@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use wire::{
-    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SandboxTrouble, SleepRequest,
-    UnpushedWork, WatchSandboxRequest,
+    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SleepRequest, UnpushedWork,
+    WatchSandboxRequest,
 };
 
 use super::unmade::is_unmade;
-use super::{Runtime, Standing, Unit, awake};
+use super::{Runtime, Unit, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
@@ -101,9 +101,7 @@ pub(crate) async fn preview_delete(
         }
         Ok(Err(error)) => error.message,
         Err(_) => match &*unit.standing().borrow() {
-            Standing { trouble, said, .. } if *trouble != SandboxTrouble::Unspecified => {
-                said.clone()
-            }
+            standing if standing.trouble.is_some() => standing.said.clone(),
             _ => "it did not wake".to_owned(),
         },
     };

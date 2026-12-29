@@ -45,10 +45,11 @@ CORES_ALLOWED_LOCAL = {
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw. Colouring a file is pure
     # work on its text, which a native calls off the core's lock. How much of
-    # a server sandboxes may have is vm-core's rule, a core itself, so an app
-    # offers what the server will take.
+    # a server sandboxes may have is vm-core's rule, and what a sandbox's trouble
+    # means is sandbox-core's: cores themselves, so an app offers what the
+    # server will take, and waits for what the daemon waits for.
     "app-core": {
-        "attachments", "highlight", "ui-code", "ui-format", "ui-state", "vm-core", "wire",
+        "attachments", "highlight", "sandbox-core", "ui-code", "ui-format", "ui-state", "vm-core", "wire",
     },
     "app-desk": {"app-core"},
     "app-phone": {"app-core"},

@@ -28,18 +28,6 @@ use crate::shared::sandboxes::{
 };
 use crate::shared::sign_ins::sign_in_statuses;
 
-/// What is wrong with an account, and not with one machine there, worst
-/// first. That it refused one at its size says nothing of the next.
-const OF_ACCOUNT: [SandboxTrouble; 7] = [
-    SandboxTrouble::SignIn,
-    SandboxTrouble::Plan,
-    SandboxTrouble::NeedsPro,
-    SandboxTrouble::ServerOffline,
-    SandboxTrouble::ServerGettingReady,
-    SandboxTrouble::StartsUsed,
-    SandboxTrouble::Busy,
-];
-
 pub(super) fn wire_size(size: Size) -> SandboxSize {
     SandboxSize {
         cpus: size.cpus,
@@ -56,9 +44,9 @@ fn trouble(
 ) -> (SandboxTrouble, String) {
     let own = |trouble| (trouble, String::new());
     match () {
-        () if standing.trouble != SandboxTrouble::Unspecified => {
+        () if standing.trouble.is_some() => {
             let said = standing.quoted.then(|| standing.said.clone());
-            (standing.trouble, said.unwrap_or_default())
+            (standing.wire_trouble(), said.unwrap_or_default())
         }
         () if standing.ran_out => own(SandboxTrouble::EndedForMemory),
         // Before a setup that failed, as it may have for want of these.
@@ -212,15 +200,20 @@ impl ProfileRuntime {
         sandboxes: &[SandboxStatus],
     ) -> SandboxProviderStatus {
         let facts = self.open_account(&account).map(|open| open.facts());
-        // A key or a plan is refused for every sandbox there alike.
-        let here = || {
-            sandboxes
-                .iter()
-                .filter(|one| one.provider_id == id.as_bytes())
-        };
-        let worst = OF_ACCOUNT
+        let here = sandboxes
             .iter()
-            .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
+            .filter(|one| one.provider_id == id.as_bytes());
+        // That it refused one at its size says nothing of the next.
+        let of_account = here.filter_map(|one| {
+            let unit = self
+                .sandboxes
+                .get(HostId::from_slice(&one.sandbox_id).ok()?)?;
+            let trouble = unit.standing.borrow().trouble?;
+            trouble.is_the_accounts().then_some((trouble, one))
+        });
+        let worst = of_account
+            .min_by_key(|(trouble, _)| *trouble)
+            .map(|(_, one)| one);
         let (trouble, said, starts_from_ms) = match (self.is_held(&account), worst) {
             (Some(Held::Offline), _) => (SandboxTrouble::ServerOffline, String::new(), None),
             (Some(Held::GettingReady), _) => {

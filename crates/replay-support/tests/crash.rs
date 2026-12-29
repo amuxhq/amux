@@ -27,6 +27,10 @@ fn each_program_names_its_own_releases_symbols() {
     assert_eq!(ios.tags, ["ios-v0.10.14-b57"]);
     let windows = symbols(&crash("amux", "windows 10.0.26100")).unwrap();
     assert_eq!(windows.files.len(), 2, "lldb needs the exe beside its pdb");
+    let mut linux = crash("amux", "linux 6.8.0");
+    assert_eq!(symbols(&linux).unwrap().files, ["amux-linux-x86_64.debug"]);
+    linux.arch = Some("aarch64".to_owned());
+    assert_eq!(symbols(&linux).unwrap().files, ["amux-linux-arm64.debug"]);
     assert!(symbols(&crash("amux", "freebsd 15")).is_err());
 }
 

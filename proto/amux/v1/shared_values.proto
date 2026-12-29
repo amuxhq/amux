@@ -17,7 +17,8 @@ import "amux/v1/records.proto";
 //
 //   device/<host id>             SharedDevice
 //   standing/<host id>           SharedStanding
-//   sandbox-provider/<id>        SharedSandboxProvider
+//   sandbox-provider/<id>        SharedSandboxProvider, by a random id or, of a
+//                                kind DEVICE, by its host id
 //   sign-in/<program>            SharedSignIn
 //   file/<repository>//<path>    SharedFile
 //   instructions                 SharedFile
@@ -118,14 +119,13 @@ message SharedSandboxProvider {
   // a paired device, and for an account that was disconnected: the rest is
   // kept for when it is connected again, as its machines are still there.
   string key = 2;
-  // The account as the provider names it, or the computer's name.
+  // The account as the provider names it. Empty for the person's own computer,
+  // whose name is its host's.
   string label = 3;
-  // The paired host that runs the machines, for the person's own computer.
-  bytes server_host_id = 4;
   // What this person's machines are marked with in the account, in their
   // names, so nobody else's there are ever touched. Up to six lowercase
   // letters and digits, picked as the account is connected.
-  string mark = 5;
+  string mark = 4;
 }
 
 // What a sandbox may have of one program's sign-in: `claude`, `codex`,

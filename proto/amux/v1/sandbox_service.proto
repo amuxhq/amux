@@ -122,8 +122,10 @@ enum SandboxTrouble {
 }
 
 message SandboxProviderStatus {
+  // For a person's own computer, its host id.
   bytes sandbox_provider_id = 1;
   SandboxProviderKind kind = 2;
+  // The account as the provider names it, or the computer's name.
   string label = 3;
   SandboxTrouble trouble = 4;
   // The provider's own words for the trouble; empty where it had none.
@@ -133,13 +135,11 @@ message SandboxProviderStatus {
   // A machine that is there can take another size. Otherwise a size is for
   // the next one.
   bool resizes = 8;
-  // The paired host it is, for a person's own computer.
-  bytes server_host_id = 9;
   // When the next start is to be had, where they are used up.
-  optional int64 starts_from_ms = 10;
+  optional int64 starts_from_ms = 9;
   // What it costs and has left, as this device last read it there; absent for
   // a person's own computer and until it has been read.
-  SandboxProviderUsage usage = 11;
+  SandboxProviderUsage usage = 10;
 }
 
 // What an account at a provider costs and has left. Each is absent where the

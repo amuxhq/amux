@@ -350,7 +350,7 @@ impl<'a> Known<'a> {
             return at.label.clone();
         };
         if kind == ProviderKind::Device {
-            let host = self.fleet.and_then(|fleet| fleet.host(&at.server_host_id));
+            let host = self.fleet.and_then(|fleet| fleet.host(id));
             return host
                 .map(|host| host.name().to_owned())
                 .filter(|name| !name.is_empty())

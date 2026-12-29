@@ -103,14 +103,18 @@ pub fn key_page(kind: Kind) -> Option<&'static str> {
 /// devices is none, though it still holds what is on it: it is one again once
 /// it is theirs again.
 pub fn connected(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandboxProvider)> {
-    known(list).filter(|(_, held)| {
+    known(list).filter(|(id, held)| {
         if is_disconnected(held) {
             return false;
         }
-        let said =
-            HostId::from_slice(&held.server_host_id).map(|computer| standing(list, computer));
-        !matches!(said, Ok(Some(Standing::Removed | Standing::NotYours)))
+        let said = computer(*id, held).and_then(|computer| standing(list, computer));
+        !matches!(said, Some(Standing::Removed | Standing::NotYours))
     })
+}
+
+/// The paired host an account is, for a person's own computer.
+pub fn computer(id: uuid::Uuid, account: &SharedSandboxProvider) -> Option<HostId> {
+    (account.kind() == Kind::Device).then_some(id)
 }
 
 /// Those, and what else sandboxes ran on that the person may connect again.
@@ -161,19 +165,14 @@ impl ProfileRuntime {
         Ok(futures_util::stream::iter([page]).chain(answers))
     }
 
-    /// Puts this computer on the list by the name it goes by now, or takes it
-    /// off, as sandboxes are on here or not.
+    /// Puts this computer on the list, or takes it off, as sandboxes are on here
+    /// or not.
     pub(crate) fn is_provider(&self, on: bool) {
         let name = format!("{PROVIDER}{}", self.host());
         let written = if on {
-            // One with no edge yet has no name either, and is asked again.
-            let Some(edge) = self.edge() else { return };
-            let label = edge.host_name();
             self.shared().revise(&name, |held, _| {
                 *held = SharedSandboxProvider {
                     kind: Kind::Device as i32,
-                    label,
-                    server_host_id: self.host().as_bytes().to_vec(),
                     mark: keep_mark(held),
                     ..Default::default()
                 };
@@ -192,10 +191,10 @@ impl ProfileRuntime {
     /// cannot use.
     pub fn open_account(
         self: &Arc<Self>,
+        id: uuid::Uuid,
         account: &SharedSandboxProvider,
     ) -> Option<Arc<dyn SandboxProvider>> {
-        if account.kind() == Kind::Device {
-            let host = HostId::from_slice(&account.server_host_id).ok()?;
+        if let Some(host) = computer(id, account) {
             return Some(self.machines_on(host));
         }
         self.launch().accounts.open(account.kind(), &account.key)

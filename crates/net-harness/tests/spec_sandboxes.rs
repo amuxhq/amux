@@ -1,6 +1,7 @@
 //! Sandboxes: machines of a provider's, each running a real daemon that
 //! only the relay reaches, made and woken by a person's devices.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,7 @@ use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
-use vm_core::Amounts;
+use vm_core::{Amounts, Stage, State};
 use wire::SandboxPower;
 use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::host_service_client::HostServiceClient;
@@ -78,7 +79,7 @@ pub(crate) const AMOUNTS: Amounts = Amounts {
     disk_gb: 150,
 };
 
-/// `device` as a daemon finds the one it runs on.
+/// `computer` as a daemon finds the one it runs on.
 fn paths(computer: &PretendComputer) -> Paths {
     let account = computer.account();
     let facts = computer.clone();
@@ -95,6 +96,32 @@ fn paths(computer: &PretendComputer) -> Paths {
         },
         facts: Arc::new(move || facts.facts()),
         turn_on: None,
+    }
+}
+
+/// `socket` as a daemon finds it on a computer whose sandboxes are on: the real
+/// computer it leads to may be another than the one the daemon runs on. `root`
+/// is an empty folder.
+fn paths_of_real(root: &Path, socket: String) -> Paths {
+    let account = Account {
+        uid: 1000,
+        name: "ada".to_owned(),
+        groups: Vec::new(),
+    };
+    let state = State {
+        owner: account.uid,
+        account: account.name.clone(),
+        by_administrator: false,
+        amounts: AMOUNTS,
+        stage: Stage::On,
+    };
+    let state = serde_json::to_vec(&state).unwrap();
+    std::fs::write(root.join(vm_core::STATE), state).unwrap();
+    Paths {
+        root: root.to_owned(),
+        socket: socket.into(),
+        account,
+        ..paths(&PretendComputer::new())
     }
 }
 
@@ -301,6 +328,14 @@ impl World {
             Some(real) if key != "key" && key != real.provider_key() => Some(real.opened_with(key)),
             _ => open.lock().unwrap().clone(),
         });
+        let holds = match (on, &real) {
+            (On::OwnComputer(_), Some(real)) => {
+                let root = tempfile::tempdir().unwrap();
+                let paths = paths_of_real(root.path(), real.provider_key());
+                Some((devices[0].to_owned(), paths, root))
+            }
+            _ => None,
+        };
         let mut topology = Topology::new();
         if real.is_none() {
             topology = topology.relay(&["ada"]);
@@ -333,6 +368,9 @@ impl World {
             push: Some(pushes.clone()),
             launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                if let Some((_, paths, _)) = holds.as_ref().filter(|(holder, ..)| holder == name) {
+                    launch.held_here = Some(paths.clone());
+                }
                 launch.core.notify_delay_ms = 1_000;
                 launch.runs_programs = name != PHONE;
                 if let Some(github) = &github {
@@ -354,10 +392,6 @@ impl World {
                 runtime.say_yours(host_id(&net, other), true).unwrap();
             }
         }
-        let server_host_id = match on {
-            On::Provider => Vec::new(),
-            On::OwnComputer(_) => host_id(&net, devices[0]).as_bytes().to_vec(),
-        };
         let ground = match &real {
             None => {
                 let files = [&[(".gitignore", "node_modules\n")], files].concat();
@@ -375,15 +409,27 @@ impl World {
             }
         };
         *slot.lock().unwrap() = Some(ground.provider());
-        let account = wire::SharedSandboxProvider {
-            kind: wire::SandboxProviderKind::Boat as i32,
-            key: "key".into(),
-            // As the pretend provider names it.
-            label: "pretend".into(),
-            mark: ground.mark(),
-            server_host_id,
+        let (account, account_id) = match on {
+            On::Provider => {
+                let account = wire::SharedSandboxProvider {
+                    kind: wire::SandboxProviderKind::Boat as i32,
+                    key: "key".into(),
+                    // As the pretend provider names it.
+                    label: "pretend".into(),
+                    mark: ground.mark(),
+                };
+                (account, Uuid::new_v4())
+            }
+            // It puts itself on the list too, and keeps the mark.
+            On::OwnComputer(_) => {
+                let account = wire::SharedSandboxProvider {
+                    kind: wire::SandboxProviderKind::Device as i32,
+                    mark: ground.mark(),
+                    ..Default::default()
+                };
+                (account, host_id(&net, devices[0]))
+            }
         };
-        let account_id = Uuid::new_v4();
         let name = format!("sandbox-provider/{account_id}");
         for device in [devices[0], STRANGER] {
             if devices.contains(&device) {

@@ -22,7 +22,7 @@ use crate::HostId;
 use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
 use crate::shared::files::{files_of, personal};
-use crate::shared::providers::connected;
+use crate::shared::providers::{computer, connected};
 use crate::shared::sandboxes::{
     Sandbox, answered, has_no, is_older, passing, proposal, ready_since, repositories, said_no,
     sandboxes, script, set_ups_of, size_of,
@@ -100,41 +100,25 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
 }
 
 impl ProfileRuntime {
-    /// Whether the account is a computer of the person's that cannot be
-    /// reached now.
-    pub(super) fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
-        account.kind() == SandboxProviderKind::Device
-            && HostId::from_slice(&account.server_host_id)
-                .is_ok_and(|computer| computer != self.host() && !self.is_linked(computer))
-    }
-
-    /// Whether the account is a computer of the person's that can start no
-    /// sandbox yet, by its own word.
-    fn is_getting_ready(&self, account: &SharedSandboxProvider) -> bool {
-        let says = || {
-            let computer = HostId::from_slice(&account.server_host_id).ok()?;
-            self.host_entry_of(computer)?.sandboxes?.standing
-        };
-        account.kind() == SandboxProviderKind::Device
-            && matches!(says(), Some(ComputerStanding::Held(held)) if held.getting_ready)
-    }
-
-    /// What keeps the computer a sandbox is on from being asked for anything.
-    pub(super) fn computer_held(&self, sandbox: &SharedSandbox) -> Option<Held> {
-        let account = self.shared().read(|list| {
-            let account =
-                connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.sandbox_provider_id);
-            account.map(|(_, account)| account)
-        })?;
-        self.is_held(&account)
-    }
-
-    fn is_held(&self, account: &SharedSandboxProvider) -> Option<Held> {
-        match () {
-            () if self.is_offline(account) => Some(Held::Offline),
-            () if self.is_getting_ready(account) => Some(Held::GettingReady),
-            () => None,
+    /// What keeps the account `id` from being asked for anything, where it is a
+    /// computer of the person's.
+    pub(super) fn held(&self, id: uuid::Uuid, account: &SharedSandboxProvider) -> Option<Held> {
+        let computer = computer(id, account)?;
+        if computer != self.host() && !self.is_linked(computer) {
+            return Some(Held::Offline);
         }
+        // By its own word.
+        let says = self.host_entry_of(computer)?.sandboxes?.standing;
+        matches!(says, Some(ComputerStanding::Held(held)) if held.getting_ready)
+            .then_some(Held::GettingReady)
+    }
+
+    /// The same for what a sandbox is on.
+    pub(super) fn held_with(&self, sandbox: &SharedSandbox) -> Option<Held> {
+        let (id, account) = self.shared().read(|list| {
+            connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.sandbox_provider_id)
+        })?;
+        self.held(id, &account)
     }
 
     fn status_of(&self, id: HostId, whole: Sandbox) -> SandboxStatus {
@@ -216,7 +200,7 @@ impl ProfileRuntime {
         account: SharedSandboxProvider,
         sandboxes: &[SandboxStatus],
     ) -> SandboxProviderStatus {
-        let facts = self.open_account(&account).map(|open| open.facts());
+        let facts = self.open_account(id, &account).map(|open| open.facts());
         // A key or a plan is refused for every sandbox there alike.
         let here = || {
             sandboxes
@@ -226,7 +210,7 @@ impl ProfileRuntime {
         let worst = OF_ACCOUNT
             .iter()
             .find_map(|trouble| here().find(|one| one.trouble() == *trouble));
-        let (trouble, said, starts_from_ms) = match (self.is_held(&account), worst) {
+        let (trouble, said, starts_from_ms) = match (self.held(id, &account), worst) {
             (Some(Held::Offline), _) => (SandboxTrouble::DeviceOffline, String::new(), None),
             (Some(Held::GettingReady), _) => {
                 (SandboxTrouble::DeviceGettingReady, String::new(), None)
@@ -236,8 +220,11 @@ impl ProfileRuntime {
         };
         SandboxProviderStatus {
             sandbox_provider_id: id.as_bytes().to_vec(),
+            label: match account.kind() {
+                SandboxProviderKind::Device => self.runs_on(id.as_bytes()),
+                _ => account.label.clone(),
+            },
             kind: account.kind,
-            label: account.label,
             trouble: trouble as i32,
             said,
             default_size: facts.as_ref().map(|facts| wire_size(facts.default_size)),
@@ -245,7 +232,6 @@ impl ProfileRuntime {
             sizes: facts
                 .map(|facts| facts.sizes.into_iter().map(wire_size).collect())
                 .unwrap_or_default(),
-            server_host_id: account.server_host_id,
             starts_from_ms,
             ..SandboxProviderStatus::default()
         }

@@ -34,6 +34,7 @@ use wire::{
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 use crate::shared::SharedError;
+use crate::shared::devices::devices;
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
     FILED, MACHINE, SAID, SANDBOX, Sandbox, SetUpAt, entries, is_deleted, sandbox, sandboxes,
@@ -441,32 +442,34 @@ impl ProfileRuntime {
         self: &Arc<Self>,
         sandbox_provider_id: &[u8],
     ) -> Option<(Arc<dyn SandboxProvider>, String)> {
-        let find = |list: &List| {
-            connected(list)
-                .find(|(id, _)| id.as_bytes() == sandbox_provider_id)
-                .map(|(_, account)| account)
-        };
-        let account = self.shared().read(find)?;
-        Some((self.open_account(&account)?, account.mark))
+        let (id, account) = self.connected_as(sandbox_provider_id)?;
+        Some((self.open_account(id, &account)?, account.mark))
+    }
+
+    fn connected_as(
+        &self,
+        sandbox_provider_id: &[u8],
+    ) -> Option<(uuid::Uuid, wire::SharedSandboxProvider)> {
+        self.shared()
+            .read(|list| connected(list).find(|(id, _)| id.as_bytes() == sandbox_provider_id))
     }
 
     /// What a sandbox runs on, as a person says it, which is the name its host
     /// goes by: its chats have names of their own.
     fn runs_on(&self, sandbox_provider_id: &[u8]) -> String {
-        let account = self.shared().read(|list| {
-            connected(list)
-                .find(|(id, _)| id.as_bytes() == sandbox_provider_id)
-                .map(|(_, account)| account)
-        });
-        match account {
-            Some(computer) if computer.kind() == SandboxProviderKind::Device => computer.label,
-            account => match account.map(|account| account.kind()) {
-                Some(SandboxProviderKind::Boat) => "boat",
-                Some(SandboxProviderKind::Sprites) => "Fly Sprites",
-                Some(SandboxProviderKind::E2b) => "E2B",
-                _ => "Sandbox",
+        let account = self.connected_as(sandbox_provider_id);
+        match account.map(|(id, account)| (id, account.kind())) {
+            Some((id, SandboxProviderKind::Device)) if id == self.host() => {
+                self.edge().map(|edge| edge.host_name()).unwrap_or_default()
             }
-            .to_owned(),
+            Some((id, SandboxProviderKind::Device)) => self.shared().read(|list| {
+                let device = devices(list).into_iter().find(|(host, _)| *host == id);
+                device.map_or_else(|| self.host_name(id), |(_, device)| device.name)
+            }),
+            Some((_, SandboxProviderKind::Boat)) => "boat".to_owned(),
+            Some((_, SandboxProviderKind::Sprites)) => "Fly Sprites".to_owned(),
+            Some((_, SandboxProviderKind::E2b)) => "E2B".to_owned(),
+            _ => "Sandbox".to_owned(),
         }
     }
 

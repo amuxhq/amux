@@ -187,7 +187,9 @@ async fn a_computer_is_a_provider_for_as_long_as_sandboxes_are_on() {
 
     laptop.say_yours(id, true).unwrap();
     assert_eq!(providers_are(laptop, "it here", &[id]).await, there);
-    let open = laptop.open_account(&there[0].1).expect("a computer");
+    let open = laptop
+        .open_account(there[0].0, &there[0].1)
+        .expect("a computer");
     assert_eq!(open.list().await.unwrap().machines, []);
 
     // Not theirs after all: it still has what is on it, under the same mark.
@@ -421,7 +423,9 @@ async fn a_task_waits_for_its_computer_to_be_ready() {
     let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
     laptop.say_yours(desk, true).unwrap();
     let there = providers_are(laptop, "the computer here", &[desk]).await;
-    let machines = laptop.open_account(&there[0].1).expect("a computer");
+    let machines = laptop
+        .open_account(there[0].0, &there[0].1)
+        .expect("a computer");
     let id = node::HostId::from_u128(7);
     // Its machine is any device's to make.
     let machine = wire::SharedSandboxMachine {
@@ -544,8 +548,8 @@ async fn a_computers_machines_are_used_over_the_link_to_it() {
     let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
     laptop.say_yours(desk, true).unwrap();
     let there = providers_are(laptop, "the computer here", &[desk]).await;
-    let (_, account) = &there[0];
-    let computer = laptop.open_account(account).expect("a computer");
+    let (id, account) = &there[0];
+    let computer = laptop.open_account(*id, account).expect("a computer");
 
     let name = MachineName::new(&account.mark, &[7; 16], 1);
     let size = Size {

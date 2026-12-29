@@ -10581,16 +10581,14 @@ pub struct SharedSandboxProvider {
     /// kept for when it is connected again, as its machines are still there.
     #[prost(string, tag = "2")]
     pub key: ::prost::alloc::string::String,
-    /// The account as the provider names it, or the computer's name.
+    /// The account as the provider names it. Empty for the person's own computer,
+    /// whose name is its host's.
     #[prost(string, tag = "3")]
     pub label: ::prost::alloc::string::String,
-    /// The paired host that runs the machines, for the person's own computer.
-    #[prost(bytes = "vec", tag = "4")]
-    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
     /// What this person's machines are marked with in the account, in their
     /// names, so nobody else's there are ever touched. Up to six lowercase
     /// letters and digits, picked as the account is connected.
-    #[prost(string, tag = "5")]
+    #[prost(string, tag = "4")]
     pub mark: ::prost::alloc::string::String,
 }
 impl ::prost::Name for SharedSandboxProvider {
@@ -22125,10 +22123,12 @@ impl ::prost::Name for SubscribeSandboxesResponse {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxProviderStatus {
+    /// For a person's own computer, its host id.
     #[prost(bytes = "vec", tag = "1")]
     pub sandbox_provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "SandboxProviderKind", tag = "2")]
     pub kind: i32,
+    /// The account as the provider names it, or the computer's name.
     #[prost(string, tag = "3")]
     pub label: ::prost::alloc::string::String,
     #[prost(enumeration = "SandboxTrouble", tag = "4")]
@@ -22144,15 +22144,12 @@ pub struct SandboxProviderStatus {
     /// the next one.
     #[prost(bool, tag = "8")]
     pub resizes: bool,
-    /// The paired host it is, for a person's own computer.
-    #[prost(bytes = "vec", tag = "9")]
-    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
     /// When the next start is to be had, where they are used up.
-    #[prost(int64, optional, tag = "10")]
+    #[prost(int64, optional, tag = "9")]
     pub starts_from_ms: ::core::option::Option<i64>,
     /// What it costs and has left, as this device last read it there; absent for
     /// a person's own computer and until it has been read.
-    #[prost(message, optional, tag = "11")]
+    #[prost(message, optional, tag = "10")]
     pub usage: ::core::option::Option<SandboxProviderUsage>,
 }
 impl ::prost::Name for SandboxProviderStatus {

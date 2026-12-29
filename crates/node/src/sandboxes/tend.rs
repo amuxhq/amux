@@ -22,7 +22,7 @@ use super::unmade::is_settled;
 use super::{Runtime, Standing, Unit, tells};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
-use crate::shared::providers::connected;
+use crate::shared::providers::computer;
 use crate::shared::sandboxes::{LISTED, MACHINE, Sandbox, SetUpAt, sandbox_values, size_of};
 use crate::shared::sign_ins::SIGN_IN;
 
@@ -310,7 +310,7 @@ impl Unit {
             paid: me.edge().is_some_and(|edge| edge.pays()),
             account_at: me.account_changed_at(&sandbox.started.sandbox_provider_id),
             being_kept: me.is_being_kept(self.id, &sandbox.started),
-            computer: me.computer_held(&sandbox.started),
+            computer: me.held_with(&sandbox.started),
             size: me.size_now(&sandbox.started),
             ..Seen::default()
         }
@@ -567,11 +567,8 @@ impl ProfileRuntime {
     /// The paired device `sandbox` runs on, by its id; none for one on a
     /// provider's.
     fn computer_of(&self, sandbox: &SharedSandbox) -> Option<Vec<u8>> {
-        let account = self.shared().read(|list| {
-            connected(list).find(|(id, _)| id.as_bytes() == &*sandbox.sandbox_provider_id)
-        });
-        let computer = account?.1.server_host_id;
-        (!computer.is_empty()).then_some(computer)
+        let (id, account) = self.connected_as(&sandbox.sandbox_provider_id)?;
+        computer(id, &account).map(|computer| computer.as_bytes().to_vec())
     }
 
     /// Whether a sandbox on the person's own computer that has no token could

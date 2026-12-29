@@ -459,7 +459,6 @@ pub fn runs_on(host: Vec<u8>, name: &str) -> wire::SandboxProviderStatus {
         sandbox_provider_id: host.clone(),
         kind: wire::SandboxProviderKind::Device as i32,
         label: name.to_owned(),
-        server_host_id: host,
         ..Default::default()
     }
 }

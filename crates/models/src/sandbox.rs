@@ -76,8 +76,10 @@ const LIMIT: Ms = 2 * 60 * 60_000;
 /// that has not heard of a deletion makes one again as often as another
 /// deletes it.
 const MADE: u8 = 3;
-/// The most steps the world takes to come to rest when it is left alone.
-const MOST_ALONE: usize = 1_500;
+/// The most steps the world takes to come to rest when it is left alone. A
+/// machine whose amux crashed takes the most: it is looked at every ten seconds
+/// until its provider's limit, and then tried for a quarter of an hour.
+const MOST_ALONE: usize = 4_000;
 /// The most ends of such ways each thread remembers.
 const MOST_REMEMBERED: usize = 1 << 17;
 

@@ -1027,7 +1027,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(
         &pane,
         &[
-            "desk away · this device is signed out",
+            "desk is out of reach · this device is signed out",
             "can’t send until this device signs in",
         ],
     )?;
@@ -1037,7 +1037,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "blocked-hosts")?;
     journey.keys(&pane, &["Escape"])?;
     journey.open_chat(&pane, "guarded")?;
-    journey.wait_terms(&pane, &["desk away · this device is signed out"])?;
+    journey.wait_terms(&pane, &["desk is out of reach · this device is signed out"])?;
     journey.type_text(&pane, unsent)?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait_terms(&pane, &[unsent, "can’t send until this device signs in"])?;

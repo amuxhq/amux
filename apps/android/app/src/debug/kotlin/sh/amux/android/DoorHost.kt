@@ -806,7 +806,7 @@ internal object DoorHost {
             is PhonePage.DeviceFiles -> "folder"
             PhonePage.Settled -> "settled"
             PhonePage.Sandboxes -> "sandboxes"
-            PhonePage.Personal -> "personal"
+            PhonePage.OverSandboxes -> "over-sandboxes"
             PhonePage.Secrets -> "secrets"
             PhonePage.Settings -> "settings"
             PhonePage.Usage, PhonePage.UsageAccount -> "usage"

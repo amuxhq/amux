@@ -859,7 +859,7 @@ async fn what_a_person_shares_is_in_every_sandbox_and_on_no_kept_disk() {
     const PROVIDER: &str = "boat_PretendPretend0123456789";
     const SAVED: &str = "whsec_PretendPretend0123456789";
     // Its agent writes this one in a script, so the chat has it.
-    const WRITTEN: &str = "rk_live_PretendPretend0123456789";
+    const WRITTEN: &str = "rk_live_PLANTEDplanted0123456789";
     let log = captured_log();
     let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
     let files = [

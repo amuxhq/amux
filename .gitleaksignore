@@ -15,3 +15,6 @@ fd02e8ec04c046a857f339e1c75fb6b9fcb40086:crates/e2e-runner/src/executor.rs:priva
 # A made-up door token the Android journey's redaction test plants, to
 # prove the token never reaches an error message.
 71d5808880e4f40d4216e170cc8e2ddf09d79053:crates/testnet/src/journey/android.rs:generic-api-key:3380
+
+# A made-up Stripe key a story plants to look for it later.
+310c75286651904ffde0e3b652df291fd996abbb:crates/net-harness/tests/spec_set_up.rs:stripe-access-token:859

@@ -1,7 +1,8 @@
 # vm-core
 
-What `vmd`, the service that turns a Linux computer into a place for
-sandboxes, decides. Pure functions, given what was found and the time:
+What [`vmd`](../vmd/README.md), the service that holds a computer's virtual
+machines for sandboxes, decides, on Linux and on a Mac. Pure functions, given
+what was found and the time:
 
 - `next` says the one step that brings a machine closer to awake or asleep,
   from its files and its process. There is no record of steps under way: a

@@ -106,11 +106,11 @@ pub fn copies(
     let old = touch_every.map(|every| now.saturating_sub(every.as_millis() as Ms));
     let mut copies = Copies::default();
     for copy in &listing.copies {
-        let is_over = |trial| known.get(&trial) == Some(&Known::Deleted);
+        let is_over = |sandbox| known.get(&sandbox) == Some(&Known::Deleted);
         if in_use.contains(&copy.id) {
             let idle = copy.idle_since.zip(old).is_some_and(|(at, old)| at <= old);
             copies.idle.extend(idle.then(|| copy.clone()));
-        } else if copy.name.trial(mark).is_some_and(is_over) {
+        } else if copy.name.sandbox(mark).is_some_and(is_over) {
             copies.unused.push(copy.clone());
         }
     }
@@ -126,9 +126,9 @@ mod tests {
     #[test]
     fn a_copy_goes_once_nothing_starts_from_it() {
         let day = 24 * 60 * 60_000;
-        let copy = |mark: &str, trial: u8, idle_since| SavedCopy {
-            id: CopyRef(format!("{mark}{trial}")),
-            name: CopyName::new(mark, &[trial; 16]),
+        let copy = |mark: &str, sandbox: u8, idle_since| SavedCopy {
+            id: CopyRef(format!("{mark}{sandbox}")),
+            name: CopyName::new(mark, &[sandbox; 16]),
             idle_since,
             disk_bytes: None,
         };

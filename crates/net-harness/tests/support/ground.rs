@@ -570,7 +570,7 @@ impl SandboxProvider for OnReal {
             .retain(|machine| machine.name.is_marked(&self.mark));
         listing
             .copies
-            .retain(|copy| copy.name.trial(&self.mark).is_some());
+            .retain(|copy| copy.name.sandbox(&self.mark).is_some());
         let now: Vec<_> = (listing.machines.iter())
             .map(|machine| machine.said.clone())
             .collect();

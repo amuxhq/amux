@@ -150,7 +150,7 @@ impl StandIn {
         }
         let word = asked["type"].as_str().ok_or((400, "invalid_type"))?;
         let name = MachineName(key.to_owned());
-        let made = self.machines.create(&name, &from, size(word)).await;
+        let made = self.machines.create(&name, &from, size(word), "").await;
         let id = made.map_err(refused)?.id.0;
         let kept = Kept {
             labels: asked["labels"].clone(),
@@ -304,7 +304,7 @@ async fn a_machine_too_large_for_a_boat_plan_is_refused_alone() {
         let boat = Boat::at(&at, KEY);
         let started = boat.start(&MachineRef("one".into()), size("large")).await;
         let name = MachineName("one".into());
-        let made = boat.create(&name, &From::Base, size("large")).await;
+        let made = boat.create(&name, &From::Base, size("large"), "").await;
         assert_eq!(made.unwrap_err(), started.clone().unwrap_err());
         started
     };

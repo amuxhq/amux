@@ -1073,6 +1073,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         });
         let unmet = (!s.seen.deleted_unmet).then(|| Listed {
@@ -1082,6 +1083,7 @@ impl SandboxLife {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         });
         Listing {

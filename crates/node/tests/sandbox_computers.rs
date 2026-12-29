@@ -108,7 +108,7 @@ async fn a_computer_says_how_it_stands_to_every_device() {
         },
     );
     let machines = computer.machines();
-    machines.create(&name, &From::Base, size).await.unwrap();
+    machines.create(&name, &From::Base, size, "").await.unwrap();
     computer.host().has_memory(&name.0, 3 << 10, 0);
     computer.host().has_disk(&name.0, 23 << 30);
     seen(&pair, "what its sandbox really uses", |said| {
@@ -199,13 +199,18 @@ async fn a_computer_is_a_provider_for_as_long_as_sandboxes_are_on() {
 
     laptop.say_yours(id, true).unwrap();
     assert_eq!(providers_are(laptop, "it here", &[id]).await, there);
-    let open = laptop.open_account(&there[0].1).expect("a computer");
+    let open = laptop
+        .open_account(there[0].0, &there[0].1)
+        .expect("a computer");
     assert_eq!(open.list().await.unwrap().machines, []);
     seen(&pair, "it on", |said| {
         matches!(said.standing, Some(Standing::Held(_)))
     })
     .await;
-    let facts = laptop.open_account(&there[0].1).unwrap().facts();
+    let facts = laptop
+        .open_account(there[0].0, &there[0].1)
+        .unwrap()
+        .facts();
     let sizes: Vec<u32> = facts.sizes.iter().map(|size| size.memory_gb).collect();
     assert_eq!(sizes, [2, 4, 8, 16, 32, 40], "one may have all there is");
     assert_eq!(facts.default_size.memory_gb, 8);
@@ -384,6 +389,7 @@ async fn a_computer_is_changed_and_turned_off_from_another_device() {
     for (id, on) in [(here, desk), (elsewhere, node::HostId::from_u128(9))] {
         let sandbox = wire::SharedSandbox {
             sandbox_provider_id: on.as_bytes().to_vec(),
+            purpose: wire::SandboxPurpose::Chat as i32,
             ..Default::default()
         };
         let sandbox = prost::Message::encode_to_vec(&sandbox);
@@ -436,19 +442,25 @@ async fn a_task_waits_for_its_computer_to_be_ready() {
     let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
     laptop.say_yours(desk, true).unwrap();
     let there = providers_are(laptop, "the computer here", &[desk]).await;
-    let machines = laptop.open_account(&there[0].1).expect("a computer");
+    let machines = laptop
+        .open_account(there[0].0, &there[0].1)
+        .expect("a computer");
     let id = node::HostId::from_u128(7);
-    let sandbox = wire::SharedSandbox {
-        sandbox_provider_id: desk.as_bytes().to_vec(),
-        // Its machine is any device's to make.
+    // Its machine is any device's to make.
+    let machine = wire::SharedSandboxMachine {
         told: true,
         ..Default::default()
     };
-    let sandbox = prost::Message::encode_to_vec(&sandbox);
-    laptop
-        .shared()
-        .set(&format!("sandbox/{id}"), sandbox)
-        .unwrap();
+    let machine = prost::Message::encode_to_vec(&machine);
+    let started = wire::SharedSandbox {
+        sandbox_provider_id: desk.as_bytes().to_vec(),
+        purpose: wire::SandboxPurpose::Chat as i32,
+        ..Default::default()
+    };
+    let started = prost::Message::encode_to_vec(&started);
+    for (of, value) in [("sandbox-machine", machine), ("sandbox", started)] {
+        laptop.shared().set(&format!("{of}/{id}"), value).unwrap();
+    }
     let service = addressed(laptop, "amux.local").await;
     let wanted = wire::WantAwakeRequest {
         sandbox_id: id.as_bytes().to_vec(),
@@ -556,15 +568,15 @@ async fn a_computers_machines_are_used_over_the_link_to_it() {
     let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
     laptop.say_yours(desk, true).unwrap();
     let there = providers_are(laptop, "the computer here", &[desk]).await;
-    let (_, account) = &there[0];
-    let computer = laptop.open_account(account).expect("a computer");
+    let (id, account) = &there[0];
+    let computer = laptop.open_account(*id, account).expect("a computer");
 
     let name = MachineName::new(&account.mark, &[7; 16], 1);
     let size = Size {
         cpus: 2,
         memory_gb: 2,
     };
-    let made = computer.create(&name, &From::Base, size).await.unwrap();
+    let made = computer.create(&name, &From::Base, size, "").await.unwrap();
     let used = use_it(&*computer, &made.id, &name, size).await;
     let gone = computer.delete(&made.id).await;
     used.unwrap();

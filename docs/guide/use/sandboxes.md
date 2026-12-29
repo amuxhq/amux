@@ -116,6 +116,8 @@ reach any of your computers.
 - **When amux on the computer updates,** its sandboxes get the new version too, and
   those awake stay awake. If you switch that amux between stable and nightly, run
   `amux setup sandboxes` there once.
+- **When you stop amux there, or shut the computer down,** its sandboxes go to
+  sleep first. They wake when you next write to them.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
   the computer and their chats, after asking. Unpairing the computer doesn't: your
   sandboxes stay on it.
@@ -127,7 +129,8 @@ size. One sandbox may be as large as all you gave them.
 When memory gets short, those with nothing to do sleep sooner than usual. If all
 of them are at work and together outgrow what you gave them, the one growing
 fastest is paused and saved, and goes on by itself, where it was, once there's
-room. It's never the last one running, or one you're using.
+room. It's never the last one running, or one whose chat you have open on any of
+your devices.
 
 When the disk gets short, sandboxes asleep longest start their programs again
 the next time they wake. Their files stay. If that isn't enough, all of them

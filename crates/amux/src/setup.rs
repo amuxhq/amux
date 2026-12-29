@@ -105,12 +105,13 @@ fn own_config(config_path: Option<&Path>) -> Option<&Path> {
     config_path.filter(|path| *path != InstallationConfig::default_path())
 }
 
-/// `amux uninstall`: stops this machine's running agents, removes the
+/// `amux uninstall`: turns this machine's sandboxes off, with `delete_data`,
+/// stops its running agents, removes the
 /// login item, stops amux and with it Windows'
 /// launcher, deletes the installed programs and what updates left beside
 /// them, and takes their folder off PATH; with
 /// `delete_data`, the installation's root and config file too. A person at
-/// a terminal is asked before agents are stopped; anyone else passes
+/// a terminal is asked before either; anyone else passes
 /// `yes`. The only way amux is removed: no client deletes these itself.
 pub async fn uninstall(
     config: &InstallationConfig,
@@ -118,25 +119,35 @@ pub async fn uninstall(
     yes: bool,
     delete_data: bool,
 ) -> Result<()> {
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    let sandboxes = match delete_data {
+        true => crate::sandboxes::leaving::find(config, config_path).await?,
+        false => None,
+    };
     let running = running_agents(config).await?;
-    if !running.is_empty() && !yes {
-        let count = running
-            .iter()
-            .map(|(_, agents)| agents.len())
-            .sum::<usize>();
-        let question = format!(
-            "Uninstalling stops {count} running agent{}. Continue? [y/N] ",
-            if count == 1 { "" } else { "s" }
-        );
-        if !std::io::stdin().is_terminal() {
-            bail!(
-                "{count} agent{} still running; `amux uninstall --yes` stops them and uninstalls",
-                if count == 1 { " is" } else { "s are" }
-            );
+    let mut asks = Vec::new();
+    if !running.is_empty() {
+        let count: usize = running.iter().map(|(_, agents)| agents.len()).sum();
+        asks.push(match count {
+            1 => "Uninstalling stops 1 running agent.".to_owned(),
+            count => format!("Uninstalling stops {count} running agents."),
+        });
+    }
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    asks.extend(sandboxes.iter().flat_map(|leaving| leaving.said.clone()));
+    let asks = asks.join("\n");
+    if !asks.is_empty() {
+        if !yes && !std::io::stdin().is_terminal() {
+            bail!("{asks}\nNothing was removed; with --yes, amux goes on.");
         }
-        if !ask_no(&question)? {
+        println!("{asks}");
+        if !yes && !ask_no("Uninstall? [y/N] ")? {
             bail!("nothing was removed");
         }
+    }
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    if let Some(leaving) = sandboxes {
+        leaving.turn_off().await?;
     }
     for (client, agents) in running {
         for agent in agents {

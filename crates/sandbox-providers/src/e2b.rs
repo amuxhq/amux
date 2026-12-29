@@ -40,6 +40,7 @@ const SIZES: [Size; 3] = [size(2, 4), size(4, 8), size(8, 16)];
 /// no name.
 const OURS: &str = "amux";
 const NAME: &str = "amux-name";
+const REPOSITORY: &str = "amux-repository";
 
 /// The longest a command may run.
 const RUN_WITHIN: Duration = Duration::from_secs(600);
@@ -340,6 +341,7 @@ impl Sandbox {
             id: MachineRef(self.id),
             made_at: ms(self.started_at.as_deref()),
             asleep_since: None,
+            repository: self.metadata.remove(REPOSITORY).unwrap_or_default(),
             ran_out: false,
             said: self.state,
         })
@@ -556,6 +558,7 @@ impl SandboxProvider for E2b {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         // E2B does not say for how long it knows a create asked for again,
         // and knows it only at the same size.
@@ -579,6 +582,10 @@ impl SandboxProvider for E2b {
         // since: the person may have paid, or made room.
         let now = jiff::Timestamp::now().as_second();
         let key = format!("{name}-{}", now / KNOWN_FOR.as_secs() as i64);
+        let mut noted = json!({OURS: "1", NAME: name.0});
+        if !repository.is_empty() {
+            noted[REPOSITORY] = json!(repository);
+        }
         let asked = self
             .ask(Method::POST, &["v2", "sandboxes"])
             .timeout(WORKS_WITHIN)
@@ -588,7 +595,7 @@ impl SandboxProvider for E2b {
                 "timeout": DEADLINE.as_secs(),
                 // Not said, it is deleted when its time is up.
                 "autoPause": true,
-                "metadata": {OURS: "1", NAME: name.0},
+                "metadata": noted,
             }));
         let made: Made = match http::answer(WHO, asked).await {
             Ok(made) => made,
@@ -606,6 +613,7 @@ impl SandboxProvider for E2b {
             said: "running".into(),
             made_at: None,
             asleep_since: None,
+            repository: repository.to_owned(),
             ran_out: false,
         })
     }

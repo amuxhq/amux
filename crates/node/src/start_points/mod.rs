@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::{StreamExt as _, stream};
+use git_facts::remote_identity;
 pub(crate) use github::API;
 use github::{OnGitHub, Trouble};
 use prost::Message as _;
@@ -157,7 +158,10 @@ impl ProfileRuntime {
             Of::Folder(folder) => os::task::aside(move || worked_in(&folder))
                 .await
                 .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??,
-            Of::Repository(repository) => (self.checkout_of(&repository), Some(repository)),
+            Of::Repository(repository) => {
+                let repository = remote_identity(&repository);
+                (self.checkout_of(&repository), Some(repository))
+            }
         };
         let token = self.github_token();
         let signed_in = token.is_some();

@@ -104,6 +104,9 @@ pub struct Machine {
     /// a provider that says so.
     pub made_at: Option<Ms>,
     pub asleep_since: Option<Ms>,
+    /// The repository it is for, as was written there when it was made. Empty
+    /// where nothing was.
+    pub repository: String,
     /// Its computer ended it for want of memory since it last slept.
     pub ran_out: bool,
 }

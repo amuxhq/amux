@@ -14,7 +14,8 @@ use prost::Message as _;
 use wire::sandbox_config::Work;
 use wire::{
     ErrorCode, Kind, SandboxConfig, SandboxPurpose, SandboxRepository, SandboxStarter, SharedChat,
-    SharedDevice, SharedRepository, SharedSandbox, StartTaskRequest, StartTaskResponse,
+    SharedDevice, SharedRepository, SharedSandbox, SharedSandboxSaid, StartTaskRequest,
+    StartTaskResponse,
 };
 
 use super::by_agent::none_connected;
@@ -25,7 +26,7 @@ use crate::grpc::wire_error;
 use crate::handle::Host as _;
 use crate::runtime::ProfileRuntime;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{REPOSITORY, repository, sandboxes};
+use crate::shared::sandboxes::{REPOSITORY, SAID, SANDBOX, Sandbox, last_provider, sandboxes};
 use crate::{HostId, pairing};
 
 /// The folder, in the profile's, of what sandboxes started here are still to
@@ -113,6 +114,7 @@ impl ProfileRuntime {
         if self.is_deleted(id) {
             return Ok(StartTaskResponse::default());
         }
+        asked.repository = git_facts::remote_identity(&asked.repository);
         // Kept here and nowhere else: a sandbox could claim any agent as the
         // one it was started for.
         let starter = match caller {
@@ -168,7 +170,6 @@ impl ProfileRuntime {
         };
         let sandbox = SharedSandbox {
             purpose: SandboxPurpose::Chat as i32,
-            chat: Some(chat),
             parent,
             started_by,
             repository: asked.repository.clone(),
@@ -193,7 +194,9 @@ impl ProfileRuntime {
             ..SandboxConfig::default()
         };
         self.remember_provider(&asked.repository, sandbox_provider_id)?;
-        let mut agent = self.make_sandbox(id, sandbox, task, first).await?;
+        let mut agent = self
+            .make_sandbox(id, sandbox, Some(chat), task, first)
+            .await?;
         if let Some(agent) = &mut agent {
             agent.status.get_or_insert_default().settings = settings;
         }
@@ -201,12 +204,14 @@ impl ProfileRuntime {
     }
 
     /// Writes down everything a new sandbox needs: `sandbox` for the list,
-    /// but for its key, and what it is to be handed, `task`. Answers its chat
-    /// as it is listed here from now on, opening with the message `first`.
+    /// but for its key, with `chat`, and what it is to be handed, `task`. Answers
+    /// that chat as it is listed here from now on, opening with the message
+    /// `first`.
     pub(super) async fn make_sandbox(
         &self,
         id: HostId,
         sandbox: SharedSandbox,
+        chat: Option<SharedChat>,
         task: SandboxConfig,
         first: Option<wire::Item>,
     ) -> Result<Option<wire::Agent>, wire::Error> {
@@ -265,9 +270,17 @@ impl ProfileRuntime {
         edge.assign(id, device, Role::Sandbox { started_for })
             .await
             .map_err(|error| failed(&error))?;
-        let chat = row_of(id, &sandbox, wire::Phase::Starting).map(|chat| wire::Agent {
+        let whole = Sandbox {
+            started: sandbox,
+            said: SharedSandboxSaid {
+                chat,
+                ..SharedSandboxSaid::default()
+            },
+            ..Sandbox::default()
+        };
+        let chat = row_of(id, &whole, wire::Phase::Starting).map(|chat| wire::Agent {
             parent_incarnation: waits
-                .filter(|_| sandbox.parent.is_some())
+                .filter(|_| whole.started.parent.is_some())
                 .unwrap_or_default(),
             ..chat
         });
@@ -283,7 +296,14 @@ impl ProfileRuntime {
             .await?;
         }
         // Last: once it is in the list, it is looked after.
-        self.keep_sandbox(id, &sandbox)?;
+        let (said, started) = (whole.said.encode_to_vec(), whole.started.encode_to_vec());
+        let kept = [
+            (format!("{SAID}{id}"), Some(said)),
+            (format!("{SANDBOX}{id}"), Some(started)),
+        ];
+        self.shared()
+            .change_all(|_| kept.into())
+            .map_err(|error| error.to_wire())?;
         Ok(chat)
     }
 
@@ -319,12 +339,12 @@ impl ProfileRuntime {
             let known: Vec<Vec<u8>> = connected(list)
                 .map(|(id, _)| id.as_bytes().to_vec())
                 .collect();
-            let started = |sandbox: &SharedSandbox| {
-                let chat = sandbox.chat.as_ref();
+            let started = |sandbox: &Sandbox| {
+                let chat = sandbox.said.chat.as_ref();
                 chat.map(|chat| chat.created_at_ms)
             };
             let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
-            (known, repository(list, address), newest)
+            (known, last_provider(list, address), newest)
         });
         if !named.is_empty() {
             return match known.contains(&named) {
@@ -335,8 +355,7 @@ impl ProfileRuntime {
                 )),
             };
         }
-        let last = last.map(|repository| repository.sandbox_provider_id);
-        let newest = newest.map(|(_, sandbox)| sandbox.sandbox_provider_id);
+        let newest = newest.map(|(_, sandbox)| sandbox.started.sandbox_provider_id);
         let usual = last.filter(|id| known.contains(id));
         usual
             .or(newest.filter(|id| known.contains(id)))
@@ -361,25 +380,14 @@ impl ProfileRuntime {
         address: &str,
         sandbox_provider_id: Vec<u8>,
     ) -> Result<(), wire::Error> {
-        self.change_repository(address, |repository| {
-            repository.sandbox_provider_id = sandbox_provider_id
-        })
-    }
-
-    /// Changes what is known of the repository at `address`, if there is one.
-    pub(super) fn change_repository(
-        &self,
-        address: &str,
-        change: impl FnOnce(&mut SharedRepository),
-    ) -> Result<(), wire::Error> {
         if address.is_empty() {
             return Ok(());
         }
-        let held = self.shared().read(|list| repository(list, address));
-        let mut kept = held.unwrap_or_default();
-        change(&mut kept);
+        let used = SharedRepository {
+            sandbox_provider_id,
+        };
         self.shared()
-            .set(&format!("{REPOSITORY}{address}"), kept.encode_to_vec())
+            .set(&format!("{REPOSITORY}{address}"), used.encode_to_vec())
             .map(drop)
             .map_err(|error| error.to_wire())
     }

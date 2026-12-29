@@ -154,10 +154,10 @@ async fn reach<F: Future<Output = Result<()>>>(
 /// `machines` at once, `rounds` sleeps each, with the service killed every
 /// few seconds: long enough apart that a slow disk can finish a save in
 /// between, which starts over each time. No program may stop and nothing written may be lost.
-pub async fn cycles(machines: usize, rounds: usize, memory_mib: u32) -> Result<()> {
+pub async fn cycles(machines: usize, rounds: usize, memory_gb: u32) -> Result<()> {
     let names: Vec<_> = (0..machines).map(|n| format!("cycle-{n}")).collect();
     for name in &names {
-        create(name, memory_mib, None).await?;
+        create(name, memory_gb, None).await?;
         run(name, BUSY).await?;
     }
     let done = Arc::new(AtomicBool::new(false));
@@ -251,10 +251,11 @@ async fn cycle(name: &str, rounds: usize) -> Result<(Vec<Duration>, Vec<Duration
 /// Memory a machine stops using goes back while it runs, a machine that read
 /// many files sleeps in little room each time, and one that is wanted as it is
 /// about to sleep stays up.
-pub async fn gives_back(memory_mib: u32) -> Result<()> {
+pub async fn gives_back(memory_gb: u32) -> Result<()> {
+    let memory_mib = memory_gb * 1024;
     let name = "gives-back";
     let (most, noise) = (memory_mib * 3 / 4, memory_mib / 16);
-    create(name, memory_mib, None).await?;
+    create(name, memory_gb, None).await?;
     run(
         name,
         &format!(
@@ -304,13 +305,14 @@ pub async fn gives_back(memory_mib: u32) -> Result<()> {
     let took = started.elapsed().as_secs_f64();
     println!("wanted a second into its sleep: up in {took:.2}s");
     ensure!(saved_at(name)? == last, "it slept first");
-    makes_room(name, memory_mib).await?;
+    makes_room(name, memory_gb).await?;
     delete(name).await
 }
 
 /// How long one waits for the room `name` has, which falls asleep full of
 /// files.
-async fn makes_room(name: &str, memory_mib: u32) -> Result<()> {
+async fn makes_room(name: &str, memory_gb: u32) -> Result<()> {
+    let memory_mib = memory_gb * 1024;
     let told = client()
         .describe_machines(DescribeMachinesRequest {})
         .await?;
@@ -321,7 +323,7 @@ async fn makes_room(name: &str, memory_mib: u32) -> Result<()> {
     }
     let other = "needs-room";
     asleep(name).await?;
-    create(other, memory_mib, None).await?;
+    create(other, memory_gb, None).await?;
     asleep(other).await?;
     awake(name).await?;
     run(name, "cat /root/files > /dev/null").await?;
@@ -357,9 +359,9 @@ fn held_mib() -> Result<u64> {
 
 /// Cuts the power at a random moment of a sleep or a wake: every process
 /// is killed at once. What Postgres had said was safe must be there.
-pub async fn cuts(rounds: usize, memory_mib: u32) -> Result<()> {
+pub async fn cuts(rounds: usize, memory_gb: u32) -> Result<()> {
     let name = "cut";
-    create(name, memory_mib, None).await?;
+    create(name, memory_gb, None).await?;
     run(name, BUSY).await?;
     let mut kept = 0;
     for round in 1..=rounds {
@@ -414,13 +416,14 @@ pub async fn cuts(rounds: usize, memory_mib: u32) -> Result<()> {
 /// One machine writes until the disk is full. Another, busy beside it, must
 /// lose nothing: both are put to sleep, neither wakes while it is full, and
 /// the other goes on once the first is deleted.
-pub async fn fills(memory_mib: u32) -> Result<()> {
+pub async fn fills(memory_gb: u32) -> Result<()> {
+    let memory_mib = memory_gb * 1024;
     let (busy, writer) = ("fill-busy", "fill-writer");
     let store = std::path::Path::new("/var/lib/amuxvm/store");
     let ballast = store.join("ballast");
-    create(busy, memory_mib, None).await?;
+    create(busy, memory_gb, None).await?;
     run(busy, BUSY).await?;
-    create(writer, memory_mib, None).await?;
+    create(writer, memory_gb, None).await?;
     // Most of the room is taken at once, so that this ends in a minute.
     let free = os::fs::free_space(store)?;
     let take = free.saturating_sub((u64::from(memory_mib) * 2) << 20) / 4 * 3;
@@ -465,14 +468,14 @@ pub async fn fills(memory_mib: u32) -> Result<()> {
 
 /// `count` machines asleep at once, then woken one after another and five
 /// at a time.
-pub async fn many(count: usize, memory_mib: u32) -> Result<()> {
+pub async fn many(count: usize, memory_gb: u32) -> Result<()> {
     let names: Vec<_> = (0..count).map(|n| format!("many-{n}")).collect();
     let fill = "set -e; head -c 70M /dev/urandom > /run/noise; md5sum < /run/noise > /run/noise.sum; \
                 cat /proc/sys/kernel/random/boot_id";
     let check = "cat /proc/sys/kernel/random/boot_id; md5sum < /run/noise | cmp - /run/noise.sum";
     let mut boots = Vec::new();
     for name in &names {
-        create(name, memory_mib, None).await?;
+        create(name, memory_gb, None).await?;
         boots.push(run(name, fill).await?);
         asleep(name).await?;
     }

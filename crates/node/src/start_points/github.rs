@@ -364,7 +364,7 @@ pub(super) async fn repositories(
     let named = pages.into_iter().flatten();
     let named = named.filter(|one| one.full_name.to_lowercase().contains(&query));
     let found = named.map(|one| GitHubRepository {
-        address: format!("github.com/{}", one.full_name),
+        address: git_facts::remote_identity(&format!("github.com/{}", one.full_name)),
         pushed_at_ms: one.pushed_at.map(jiff::Timestamp::as_millisecond),
         is_private: one.private,
     });

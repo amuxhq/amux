@@ -437,8 +437,9 @@ vault or the locked key, and it goes when the secret does. Never a provider
 key: an agent can read all its sandbox holds.
 
 **How a repository is set up** is on it too: what agents proposed
-(`set-up-proposal/<sandbox>`) and what came of that
-(`set-up-answered/<sandbox>`), the script a person said yes to
+(`set-up-proposal/<sandbox>`), what its person answered
+(`set-up-answered/<sandbox>`), since when new sandboxes start ready because of it
+(`set-up-ready/<sandbox>`), the script a person said yes to
 (`set-up-script/<address>`) and those they said no to
 (`set-up-no/<address>//<hash>`, or `//<path>//<setting>` for what an agent
 added to a file), and the copy made with it at each provider,

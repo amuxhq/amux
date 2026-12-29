@@ -11,7 +11,7 @@
 //! - Where the daemon runs none, nothing of any of this shows.
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
-//! it, `connect` and `signing` the two that take several steps, `computer` the
+//! it, `connect` and `signing` the two that take several steps, `device` the
 //! person's own computers, `files` the
 //! files a repository keeps to itself, `text` one of them or another shared
 //! text being changed, `personal` what the person tells every agent and their
@@ -330,6 +330,12 @@ impl<'a> Known<'a> {
         repositories.find(|one| one.address == address)
     }
 
+    /// What sets up new sandboxes of the repository, where a person said yes to
+    /// one.
+    fn script_of(self, address: &str) -> Option<&'a wire::SetUpScript> {
+        self.repository(address)?.set_up.as_ref()?.script.as_ref()
+    }
+
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
         use ProviderKind::{Boat, E2b, Sprites};
         match self.provider(id) {
@@ -365,7 +371,7 @@ impl<'a> Known<'a> {
             return at.label.clone();
         };
         if kind == ProviderKind::Device {
-            let host = self.fleet.and_then(|fleet| fleet.host(&at.server_host_id));
+            let host = self.fleet.and_then(|fleet| fleet.host(id));
             return host
                 .map(|host| host.name().to_owned())
                 .filter(|name| !name.is_empty())

@@ -188,6 +188,7 @@ async fn the_owning_computer_renews_codexs_pass_once() {
         sign_in: Some(shared_pass(&old)),
         ends_at_ms: Some((now + 4 * DAY_S) * 1000),
         renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
+        account: None,
     };
     let shared = mac.runtime.shared();
     shared
@@ -221,6 +222,7 @@ async fn another_accounts_pass_is_never_shared_by_a_renewal() {
         sign_in: Some(shared_pass(&old)),
         ends_at_ms: Some((now + 4 * DAY_S) * 1000),
         renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
+        account: None,
     };
     let shared = mac.runtime.shared();
     shared

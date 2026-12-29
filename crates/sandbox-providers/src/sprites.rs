@@ -45,6 +45,10 @@ const SIZES: [Size; 3] = [size(2, 4), size(4, 8), size(8, 16)];
 /// The label of a machine kept as a copy, followed by the copy's name and the
 /// machine's: a machine made from it is given its labels too.
 const COPY: &str = "amux-copy=";
+/// That of a machine, followed by the repository it is for.
+const REPOSITORY: &str = "amux-repository=";
+/// The longest a label may be, in bytes.
+const LABEL: usize = 128;
 /// The one checkpoint such a machine has.
 const SAVED: &str = "amux";
 
@@ -257,6 +261,12 @@ impl Sprite {
             power: self.power(),
             made_at: ms(self.created_at.as_deref()),
             asleep_since: None,
+            repository: self
+                .labels
+                .iter()
+                .find_map(|label| label.strip_prefix(REPOSITORY))
+                .unwrap_or_default()
+                .to_owned(),
             ran_out: false,
             said: self
                 .last_error_message
@@ -394,6 +404,7 @@ impl SandboxProvider for Sprites {
         name: &MachineName,
         from: &From,
         size: Size,
+        repository: &str,
     ) -> Result<Machine, ProviderError> {
         let made = match from {
             From::Base => {
@@ -427,6 +438,11 @@ impl SandboxProvider for Sprites {
             ProviderError::Gone => ProviderError::busy("it is being made"),
             error => error,
         })?;
+        let label = format!("{REPOSITORY}{repository}");
+        if !repository.is_empty() && label.len() <= LABEL && !made.labels.contains(&label) {
+            // It works as well without.
+            let _ = self.change(&name.0, &json!({"labels": [label]})).await;
+        }
         // One made from a copy sleeps, and has the size of what was copied.
         if matches!(from, From::Copy(_)) && made.power() == Power::Asleep {
             self.start(&MachineRef(name.0.clone()), size).await?;

@@ -8,6 +8,7 @@ use std::time::Duration;
 use node::Launch;
 use node::shared::files::files_of;
 use node::shared::providers::{Accounts, connected};
+use sandbox_core::device::{APPLY, TOO_OLD, UPDATE};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
     ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
@@ -49,7 +50,13 @@ impl SandboxProvider for Pretend {
     async fn list(&self) -> Result<Listing, ProviderError> {
         unreachable!()
     }
-    async fn create(&self, _: &MachineName, _: &From, _: Size) -> Result<Machine, ProviderError> {
+    async fn create(
+        &self,
+        _: &MachineName,
+        _: &From,
+        _: Size,
+        _: &str,
+    ) -> Result<Machine, ProviderError> {
         unreachable!()
     }
     async fn start(&self, _: &MachineRef, _: Size) -> Result<(), ProviderError> {
@@ -586,6 +593,10 @@ struct Counted {
     up: bool,
     starts: usize,
     stops: usize,
+    /// Its amux is too old for what it is told, until it is brought up to date.
+    is_old: bool,
+    /// What was run on it.
+    ran: Vec<String>,
     /// What it says it charged, each time it is asked, and how often it was.
     charges: Vec<Result<Usage, ProviderError>>,
     asked: usize,
@@ -635,6 +646,7 @@ impl SandboxProvider for Empty {
             said: String::new(),
             made_at: None,
             asleep_since: None,
+            repository: String::new(),
             ran_out: false,
         };
         Ok(Listing {
@@ -642,7 +654,13 @@ impl SandboxProvider for Empty {
             ..Listing::default()
         })
     }
-    async fn create(&self, _: &MachineName, _: &From, _: Size) -> Result<Machine, ProviderError> {
+    async fn create(
+        &self,
+        _: &MachineName,
+        _: &From,
+        _: Size,
+        _: &str,
+    ) -> Result<Machine, ProviderError> {
         panic!("a second machine is asked for")
     }
     async fn start(&self, _: &MachineRef, _: Size) -> Result<(), ProviderError> {
@@ -663,9 +681,22 @@ impl SandboxProvider for Empty {
     async fn set_deadline(&self, _: &MachineRef, _: Duration) -> Result<(), ProviderError> {
         unreachable!()
     }
-    async fn run(&self, _: &MachineRef, _: &str, _: &[u8]) -> Result<RunOutput, ProviderError> {
+    async fn run(
+        &self,
+        _: &MachineRef,
+        script: &str,
+        _: &[u8],
+    ) -> Result<RunOutput, ProviderError> {
+        let mut counted = self.0.lock().unwrap();
+        counted.ran.push(script.to_owned());
+        let exit_code = match (counted.is_old, script) {
+            (true, UPDATE) => 0,
+            (true, _) => TOO_OLD,
+            (false, _) => 1,
+        };
+        counted.is_old &= exit_code != 0;
         Ok(RunOutput {
-            exit_code: 1,
+            exit_code,
             stdout: Vec::new(),
             stderr: b"this disk is not the sandbox's".to_vec(),
         })
@@ -732,8 +763,8 @@ impl WithEmpty {
 
     /// Writes the sandbox to the list the person's devices share.
     fn is_shared(&self, chat: Option<wire::SharedChat>) {
-        let sandbox = wire::SharedSandbox {
-            sandbox_provider_id: self.account.as_bytes().to_vec(),
+        use prost::Message as _;
+        let machine = wire::SharedSandboxMachine {
             cloud: Some(wire::CloudToken::default()),
             machine: Some(wire::SandboxMachine {
                 name: EMPTY.into(),
@@ -741,12 +772,24 @@ impl WithEmpty {
                 ..Default::default()
             }),
             told: true,
+        };
+        let said = wire::SharedSandboxSaid {
             chat,
             ..Default::default()
         };
-        let sandbox = prost::Message::encode_to_vec(&sandbox);
-        let name = format!("sandbox/{}", self.id);
-        self.runtime.shared().set(&name, sandbox).unwrap();
+        let started = wire::SharedSandbox {
+            sandbox_provider_id: self.account.as_bytes().to_vec(),
+            purpose: wire::SandboxPurpose::Chat as i32,
+            ..Default::default()
+        };
+        for (of, value) in [
+            ("sandbox-machine", machine.encode_to_vec()),
+            ("sandbox-said", said.encode_to_vec()),
+            ("sandbox", started.encode_to_vec()),
+        ] {
+            let name = format!("{of}/{}", self.id);
+            self.runtime.shared().set(&name, value).unwrap();
+        }
     }
 
     /// Time goes on by `step` at a time, `times` times.
@@ -831,13 +874,13 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     let never = async {
         while let Some(said) = first.message().await.unwrap() {
             if said.trouble() == wire::SandboxTrouble::NeverAnswered {
-                return said.said;
+                return;
             }
         }
         panic!("the wait ended");
     };
-    let said = tokio::time::timeout(Duration::from_secs(10), never).await;
-    assert!(said.unwrap().contains("this disk is not the sandbox's"));
+    let within = Duration::from_secs(10);
+    tokio::time::timeout(within, never).await.unwrap();
 
     let refusal = tokio::time::timeout(Duration::from_secs(10), called).await;
     let refusal = refusal.expect("the call ends").unwrap().unwrap_err();
@@ -856,6 +899,20 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     assert_eq!(counts(), (3, 2, true), "called again");
     assert!(!called.is_finished(), "it waits for this try");
     drop(again);
+}
+
+/// The amux in a sandbox is older than what it is told: the newest is put there,
+/// once, and it is told again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_amux_too_old_for_what_it_is_told_is_brought_up_to_date() {
+    let with = WithEmpty::start(Install::new(), Arc::new(node::NoopSender)).await;
+    with.provider.0.lock().unwrap().is_old = true;
+    let wanted = is_looked_after(&with.runtime, with.id).await;
+    with.pass(Duration::from_secs(2), 30).await;
+    let ran = with.provider.0.lock().unwrap().ran.clone();
+    assert_eq!(ran[..3], [APPLY, UPDATE, APPLY]);
+    assert_eq!(ran.iter().filter(|ran| *ran == UPDATE).count(), 1);
+    drop(wanted);
 }
 
 /// Waits until the sandbox just shared is taken on, which is in a moment, and

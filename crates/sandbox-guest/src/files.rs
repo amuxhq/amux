@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use prost::Message as _;
 use sandbox_core::settings;
@@ -114,10 +114,13 @@ pub(crate) fn remove(at: &Path) -> io::Result<()> {
     }
 }
 
-/// Whether `path` leads nowhere but further in.
-pub(crate) fn is_inside(path: &str) -> bool {
-    let inside = |part| matches!(part, Component::Normal(_));
-    !path.is_empty() && Path::new(path).components().all(inside)
+/// Whether `path` names a file inside a repository or a skill, in the one way
+/// it is written, so that no file has two names. Git's own are none of them: a
+/// hook there runs with the next commit.
+pub fn is_inside(path: &str) -> bool {
+    let is_name =
+        |part: &str| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git");
+    !path.contains('\\') && path.split('/').all(is_name)
 }
 
 /// Whether the file at `path` was put in the checkout, and may still be there

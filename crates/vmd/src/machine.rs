@@ -57,6 +57,9 @@ pub struct Made {
     pub number: u16,
     /// The copy it started from, or none for the plain image.
     pub copy: Option<String>,
+    /// The repository it is for, for whoever finds it and knows nothing of it.
+    #[serde(default)]
+    pub repository: String,
     /// As it was asked for, so that asking again can be told from asking
     /// for something else.
     pub asked: Size,
@@ -93,8 +96,6 @@ pub trait Host: Send + Sync {
     fn own_size(&self, file: &Path) -> io::Result<u64> {
         os::fs::own_size(file)
     }
-    /// Where the machine is on its network.
-    fn address(&self, machine: &Machine) -> String;
     /// Whether the machine's process, or anything it left, is alive.
     fn is_alive(&self, machine: &Machine) -> bool;
     fn spawn(&self, machine: &Machine, first: First<'_>) -> Result<()>;
@@ -118,6 +119,11 @@ pub trait Host: Send + Sync {
     fn before_save(&self, machine: &Machine, memory: &Path) -> Result<()>;
     fn network_is_open(&self, machine: &Machine) -> bool;
     fn set_network(&self, machine: &Machine, open: bool) -> Result<()>;
+    /// Sets again what machines need of the computer's own network, where that
+    /// changed. Asked every minute.
+    fn keep_network(&self) -> Result<()> {
+        Ok(())
+    }
     /// Removes what the machine has here outside its folder.
     fn forget(&self, machine: &Machine);
     /// Gives a file to whom the machines' processes run as, and to nobody
@@ -202,10 +208,6 @@ impl Machine {
     /// What the system inside is known by, for as long as the machine lives.
     pub fn id(&self) -> String {
         hex(&Sha256::digest(self.name.as_bytes())[..16])
-    }
-
-    pub fn address(&self) -> String {
-        self.host.address(self)
     }
 
     /// Makes a machine whole or not at all, from the disk and kernel in the
@@ -646,6 +648,7 @@ mod tests {
                     firecracker: PathBuf::new(),
                     machines: PathBuf::new(),
                     user: (0, 0),
+                    net: Default::default(),
                 }),
             }
         }
@@ -688,6 +691,7 @@ mod tests {
         let mut made = Made {
             number: 0,
             copy: None,
+            repository: String::new(),
             asked: size(8192),
             size: size(4096),
             at_ms: 0,

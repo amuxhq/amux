@@ -24,6 +24,8 @@ use daemon_core::payload::ClientRequest;
 use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
+use sandbox_core::device::CONFIG_FORM;
+pub use sandbox_core::device::TOO_OLD;
 use sandbox_core::news::{self, News, ROOM};
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::sign_ins::{self, Places};
@@ -165,6 +167,11 @@ pub fn read(bytes: &[u8]) -> std::io::Result<SandboxConfig> {
     SandboxConfig::decode(bytes).map_err(std::io::Error::other)
 }
 
+/// Whether doing as `given` says takes a newer amux than this.
+pub fn needs_newer(given: &SandboxConfig) -> bool {
+    given.needs > CONFIG_FORM
+}
+
 /// What the sandbox at `root` was told last; none where there is none.
 pub fn kept(root: &Path) -> std::io::Result<Option<SandboxConfig>> {
     match std::fs::read(root.join(SANDBOX)) {
@@ -174,29 +181,21 @@ pub fn kept(root: &Path) -> std::io::Result<Option<SandboxConfig>> {
     }
 }
 
-/// What the shared list would hold of the sandbox at `root`, as text, which
-/// every provider passes on whole; none where there is none. None of it is a
-/// secret. [`of_whom`] reads it.
+/// What the sandbox at `root` says of itself to a device that never heard of
+/// it, as text, which every provider passes on whole; none where there is none.
+/// [`key_said`] reads it.
 pub fn whose(root: &Path) -> std::io::Result<Option<String>> {
-    let Some(held) = kept(root)? else {
-        return Ok(None);
-    };
-    let repository = held.repository.unwrap_or_default();
-    let sandbox = wire::SharedSandbox {
-        purpose: wire::SandboxPurpose::Chat as i32,
-        repository: repository.address,
-        start_from: repository.start_from,
+    let said = kept(root)?.map(|held| wire::SaysWhose {
         pubkey: held.pubkey,
-        ..wire::SharedSandbox::default()
-    };
-    Ok(Some(STANDARD.encode(sandbox.encode_to_vec())))
+    });
+    Ok(said.map(|said| STANDARD.encode(said.encode_to_vec())))
 }
 
-/// The sandbox [`whose`] told of; none for anything else.
-pub(crate) fn of_whom(said: &[u8]) -> Option<wire::SharedSandbox> {
+/// The key the sandbox [`whose`] told of answers under; none for anything else.
+pub(crate) fn key_said(said: &[u8]) -> Option<Vec<u8>> {
     let bytes = STANDARD.decode(said.trim_ascii()).ok()?;
-    let sandbox = wire::SharedSandbox::decode(&*bytes).ok()?;
-    (!sandbox.pubkey.is_empty()).then_some(sandbox)
+    let said = wire::SaysWhose::decode(&*bytes).ok()?;
+    (!said.pubkey.is_empty()).then_some(said.pubkey)
 }
 
 /// Where this machine's programs find their sign-ins.
@@ -982,8 +981,8 @@ impl Sandboxed {
 
 /// `held` as `given` changes it. The newest of each value stands, whoever
 /// sent it, so a device that has not heard of a removal does not undo it;
-/// of everything else the newest telling does. What it was made for is said
-/// once, and kept.
+/// of everything else what it is told last does: the devices' clocks don't say
+/// which of two that is. What it was made for is said once, and kept.
 fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     let mut values = list(held);
     for value in given.values.iter().cloned() {
@@ -991,10 +990,7 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
             values.take(name, entry);
         }
     }
-    let mut config = match given.sent_at_ms >= held.sent_at_ms {
-        true => given,
-        false => held.clone(),
-    };
+    let mut config = given;
     config.work = held.work.clone();
     config.repository = held.repository.clone();
     config.sets_up_first = held.sets_up_first;
@@ -1126,7 +1122,6 @@ mod tests {
     #[test]
     fn a_device_that_missed_a_removal_does_not_undo_it() {
         let held = SandboxConfig {
-            sent_at_ms: 50,
             values: vec![
                 value("standing/phone", 40, Some("removed")),
                 value("sign-in/codex", 10, Some("old")),
@@ -1134,7 +1129,6 @@ mod tests {
             ..SandboxConfig::default()
         };
         let given = SandboxConfig {
-            sent_at_ms: 60,
             values: vec![
                 value("standing/phone", 5, Some("yours")),
                 value("sign-in/codex", 55, Some("new")),

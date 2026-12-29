@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use futures_util::{Stream, StreamExt as _};
 use link_layer::net_error::from_status;
+use sandbox_core::device::Held;
 use tokio::sync::mpsc;
 use tonic::Status;
 use wire::sign_in_program_request::{Begin, Step};
@@ -79,7 +80,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
     let me = runtime.upgrade().ok_or_else(stopping)?;
     let accounts: Vec<_> = me.shared().read(|list| connected(list).collect());
     let mut accounts = accounts.into_iter();
-    let account = accounts.find(|(_, account)| !me.is_offline(account));
+    let account = accounts.find(|(id, account)| me.held(*id, account) != Some(Held::Offline));
     let (sandbox_provider_id, _) = account.ok_or_else(|| {
         wire_error(
             ErrorCode::FailedPrecondition,
@@ -92,7 +93,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
         purpose: SandboxPurpose::SignIn as i32,
         ..SharedSandbox::default()
     };
-    me.make_sandbox(id, sandbox, SandboxConfig::default(), None)
+    me.make_sandbox(id, sandbox, None, SandboxConfig::default(), None)
         .await?;
     Ok(id)
 }

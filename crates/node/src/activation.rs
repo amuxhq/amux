@@ -4,8 +4,9 @@
 //! The daemon writes `prepared` once it has opened its stores and looked
 //! at every agent directory without writing, and waits for `go`. Before
 //! `go` nothing it did needs undoing if the supervisor rolls the binary
-//! back; after it the daemon is ordinary running. End of file on the pipe
-//! means the supervisor is gone, and the daemon shuts down so that whoever
+//! back; after it the daemon is ordinary running. Before it stops a daemon the
+//! supervisor writes whether that is for good (`stop`) or another is to start
+//! (`restart`), which a signal can't say. End of file on the pipe means the supervisor is gone, and the daemon shuts down so that whoever
 //! restarts the supervisor gets a fresh daemon under it. A daemon with no
 //! pipe has no supervisor and goes at once.
 
@@ -15,6 +16,27 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 
 pub const PREPARED: &str = "prepared";
 pub const GO: &str = "go";
+const STOP: &str = "stop";
+const RESTART: &str = "restart";
+
+/// How a supervised daemon comes to stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// Somebody stopped amux, or the computer goes down.
+    ForGood,
+    /// The next one starts at once, as after an update.
+    Restart,
+    /// Its supervisor is gone.
+    SupervisorGone,
+}
+
+/// The line that says it to the daemon.
+pub(crate) fn stops(for_good: bool) -> &'static str {
+    match for_good {
+        true => STOP,
+        false => RESTART,
+    }
+}
 
 type Reader = BufReader<Box<dyn AsyncRead + Send + Unpin>>;
 
@@ -57,15 +79,19 @@ impl ActivationPipe {
         }
     }
 
-    /// Resolves when the supervisor is gone: end of file, or a read error.
-    /// Anything it writes after `go` is ignored.
-    pub async fn closed(mut self) {
+    /// Resolves when the supervisor says that it stops this daemon, or is
+    /// gone: end of file, or a read error.
+    pub async fn ends(mut self) -> Ending {
         let mut line = String::new();
         loop {
             line.clear();
             match self.reader.read_line(&mut line).await {
-                Ok(0) | Err(_) => return,
-                Ok(_) => {}
+                Ok(0) | Err(_) => return Ending::SupervisorGone,
+                Ok(_) => match line.trim_end() {
+                    STOP => return Ending::ForGood,
+                    RESTART => return Ending::Restart,
+                    _ => {}
+                },
             }
         }
     }

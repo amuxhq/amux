@@ -29,7 +29,7 @@ use super::work::{self, checkout, work_folder};
 use super::{Sandboxed, memory};
 use crate::runtime::ProfileRuntime;
 use crate::shared::files::find;
-use crate::shared::sandboxes::{has_no, no_to_name, said_no, script};
+use crate::shared::sandboxes::{has_no, is_too_long, no_to_name, said_no, script};
 use crate::workspaces::git;
 
 /// The file, in the installation's root.
@@ -494,15 +494,23 @@ impl Sandboxed {
         }
         let is_script = script.is_some();
         let is_file = !adds.is_empty();
+        let proposal = SetUpProposal {
+            agent_id: agent.clone(),
+            script,
+            summary,
+            adds,
+            ..SetUpProposal::default()
+        };
+        if is_too_long(&proposal) {
+            return Err(cannot(format!(
+                "the summary, `{SET_UP}`, `{RESUME}` and what you added to `.env` files are more \
+                 than 16 KB together. Have the script run files that are in the repository, and \
+                 propose again"
+            )));
+        }
         self.keep_part(|part| {
             let number = part.proposal.as_ref().map_or(0, |last| last.number) + 1;
-            part.proposal = Some(SetUpProposal {
-                number,
-                agent_id: agent.clone(),
-                script,
-                summary,
-                adds,
-            });
+            part.proposal = Some(SetUpProposal { number, ..proposal });
         })
         .map_err(cannot)?;
         if let Err(why) = self.instructs() {

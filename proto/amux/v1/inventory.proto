@@ -64,7 +64,7 @@ message HostEntry {
   // those on the account are new.
   bool fresh = 8;
   // Whether this host can hold sandboxes, or does, said on its own entry by
-  // a Linux host that is no sandbox itself.
+  // a Mac or a Linux host that is no sandbox itself.
   optional SandboxesOnHost sandboxes = 9;
   // What commands in this host's terminals wait to be allowed, said on its own
   // entry, oldest first. One goes when it is answered or its command ends.

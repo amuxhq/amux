@@ -74,36 +74,36 @@ message Machine {
   MachinePower power = 2;
   SandboxSize size = 3;
   // Why its last start failed. Empty when it did not.
-  string problem = 5;
-  int64 made_at_ms = 6;
+  string problem = 4;
+  int64 made_at_ms = 5;
   // The computer ended it for want of memory since it last slept, so what ran in
   // it is gone.
-  bool ran_out_of_memory = 7;
+  bool ran_out_of_memory = 6;
   // What it has now of the computer's memory, and of the disk for itself alone.
-  uint64 held_memory_mib = 8;
-  uint64 held_disk_bytes = 9;
+  uint64 held_memory_mib = 7;
+  uint64 held_disk_bytes = 8;
   // As it was made for.
-  string repository = 10;
+  string repository = 9;
 }
 
 message DescribeMachinesRequest {}
 
 message DescribeMachinesResponse {
-  MachineLimits limits = 2;
+  MachineLimits limits = 1;
   // What awake machines really hold between them, and what machines, copies
   // and the image take on disk.
-  uint64 awake_memory_mib = 3;
-  uint64 used_disk_bytes = 4;
+  uint64 awake_memory_mib = 2;
+  uint64 used_disk_bytes = 3;
   // Set until a machine can start.
-  optional MachinesPreparing preparing = 6;
+  optional MachinesPreparing preparing = 4;
   // The amux the service is.
-  string version = 7;
+  string version = 5;
   // How much has to go from the disk before one more fits. Zero while one
   // does.
-  uint64 short_disk_bytes = 8;
+  uint64 short_disk_bytes = 6;
   // How much is to be free on the disk by then, where the computer itself is
   // short. Zero where they have what the person allows.
-  uint64 wanted_free_bytes = 9;
+  uint64 wanted_free_bytes = 7;
 }
 
 message MachinesPreparing {

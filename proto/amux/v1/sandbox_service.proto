@@ -322,16 +322,13 @@ message SandboxStatus {
   optional int64 deletes_at_ms = 17;
   // What would be lost with it, as it said last, which may be long ago.
   repeated UnpushedCount unpushed = 18;
-  // Since when it is awake with nothing to do; absent while it works or
-  // sleeps.
-  optional int64 idle_since_ms = 19;
   // The plan that has no machine of its size, where it was refused for that.
-  optional SandboxPlan plan = 20;
-  repeated AddedNames proposal_adds = 21;
+  optional SandboxPlan plan = 19;
+  repeated AddedNames proposal_adds = 20;
   // No machine was made for it yet, so it may still run elsewhere.
-  bool is_unmade = 22;
+  bool is_unmade = 21;
   // Of its own disk, while that is nearly full.
-  optional DiskUse nearly_full = 23;
+  optional DiskUse nearly_full = 22;
 }
 
 // What a proposed setup adds to a file later sandboxes get, as it is in the

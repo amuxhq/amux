@@ -20,54 +20,54 @@ message SandboxConfig {
   // The devices that control it, and the sign-ins and shared files it may
   // have. Each is kept by its own stamp, so a device that missed a removal
   // cannot undo it by sending something newer beside it.
-  repeated SharedValue values = 3;
-  CloudToken cloud = 4;
-  SandboxRepository repository = 5;
+  repeated SharedValue values = 2;
+  CloudToken cloud = 3;
+  SandboxRepository repository = 4;
   // What to do first. Absent once it has been taken.
   oneof work {
-    CreateAgentRequest task = 7;
-    MakeCopyWork make_copy = 8;
+    CreateAgentRequest task = 5;
+    MakeCopyWork make_copy = 6;
   }
   // The provider's commands, run inside: what puts the machine to sleep,
   // when it can do that itself, and what keeps it awake, run again and
   // again while the sandbox is busy.
-  optional string sleep_with = 10;
-  optional string stay_awake_with = 11;
+  optional string sleep_with = 7;
+  optional string stay_awake_with = 8;
   // How long with nothing going on before it sleeps.
-  uint32 idle_seconds = 12;
+  uint32 idle_seconds = 9;
   // The sender's clock as it sent this, to set the machine's own by, which
   // stands still while it sleeps. It never says which of two tellings is the
   // newer: the last to arrive is.
-  int64 sent_at_ms = 13;
+  int64 sent_at_ms = 10;
   // The key the sandbox answers under. A disk without it is not this
   // sandbox's, whatever the provider says, and is left as it is: a machine
   // may answer before its disk is back.
-  bytes pubkey = 14;
+  bytes pubkey = 11;
   // Its provider does not keep the machine's memory for as long as it
   // sleeps, so a question left open would be lost.
-  bool forgets = 15;
+  bool forgets = 12;
   // The secret of `pubkey`, made by the device that starts the sandbox, which
   // so knows whom to trust and what to list before there is a machine. Sent
   // until the machine has taken it, and never after.
-  bytes identity = 16;
+  bytes identity = 13;
   // Nobody has set the repository up and nobody was asked to: the sandbox's
   // agent does so first. Said once, with the work.
-  bool sets_up_first = 17;
+  bool sets_up_first = 14;
   // The agent on one of those devices that `task` is from, when one is. Its
   // subagent there reports to it. Said once, with the work.
-  SandboxStarter starter = 21;
+  SandboxStarter starter = 15;
   // The paired device whose virtual machine this is, for a sandbox on a
   // person's own computer.
-  optional SandboxLine device = 22;
+  optional SandboxLine device = 16;
   // The person's time zone, by its IANA name (`Europe/Oslo`), as the device
   // that sends this is in it. Empty where that device has none of its own: the
   // sandbox then stays in the one it is in.
-  string time_zone = 23;
+  string time_zone = 17;
   // The least form of this message the sandbox's amux has to know, to do as it
   // says rather than leave out what it doesn't understand. One that knows less
   // takes nothing of it and says so, and is brought up to date first. A new
   // field that may not be left out raises it. Today's form is 1.
-  uint32 needs = 24;
+  uint32 needs = 18;
 }
 
 // What a sandbox prints, in base64, for `amux internal sandbox whose`: a device

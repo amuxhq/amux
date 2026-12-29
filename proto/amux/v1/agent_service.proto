@@ -117,12 +117,9 @@ message CreateAgentRequest {
   // The first prompt, with attachments: the agent's first turn, written to
   // the provider once it takes input.
   optional PromptSubmission initial_prompt = 7;
-  // Start the agent in a new worktree of folder's repository. The host
-  // chooses where it lives; the agent's folder is the worktree. Fails the call, making no
-  // agent, when folder is not in a repository. A name whose branch or folder
-  // is taken gets the next free suffix; the call answers as soon as the
-  // agent's row is written and makes the worktree in the background.
-  optional NewWorktree new_worktree = 8;
+  // A released version sent it.
+  reserved 8;
+  reserved "new_workspace";
   // The settings' model, effort and permission are a person's picks, so the
   // host starts its later agents of this provider on them too.
   bool remember_model = 9;
@@ -152,6 +149,12 @@ message CreateAgentRequest {
   // else a calling agent may ask for, and its permission's limit, is as for
   // a child. A person's agent is always one, whatever this says.
   bool top_level = 15;
+  // Start the agent in a new worktree of folder's repository. The host
+  // chooses where it lives; the agent's folder is the worktree. Fails the
+  // call, making no agent, when folder is not in a repository. A name whose branch or folder
+  // is taken gets the next free suffix; the call answers as soon as the
+  // agent's row is written and makes the worktree in the background.
+  optional NewWorktree new_worktree = 16;
   // What experiments attach to a create request, keyed by experiment version.
   // The map is promised; its entries are not. Empty outside experiments.
   map<string, bytes> experimental = 1000;

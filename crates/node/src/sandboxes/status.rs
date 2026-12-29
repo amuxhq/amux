@@ -216,7 +216,6 @@ impl ProfileRuntime {
             disk_bytes: takes.map(|takes| takes.disk_bytes),
             deletes_at_ms: settled_at.map(|at| at + KEPT.as_millis() as i64),
             unpushed,
-            ..SandboxStatus::default()
         }
     }
 

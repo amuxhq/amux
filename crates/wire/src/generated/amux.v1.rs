@@ -1817,7 +1817,7 @@ pub struct Envelope {
     /// The recipient works in a sandbox, which reaches only the agents in it and
     /// the one it was started for, and the sender is neither: no answer to this
     /// can come. The recipient's host says so.
-    #[prost(bool, tag = "7")]
+    #[prost(bool, tag = "6")]
     pub cannot_answer: bool,
     #[prost(oneof = "envelope::Body", tags = "4, 5")]
     pub body: ::core::option::Option<envelope::Body>,
@@ -5477,7 +5477,7 @@ pub struct HostEntry {
     #[prost(bool, tag = "8")]
     pub fresh: bool,
     /// Whether this host can hold sandboxes, or does, said on its own entry by
-    /// a Linux host that is no sandbox itself.
+    /// a Mac or a Linux host that is no sandbox itself.
     #[prost(message, optional, tag = "9")]
     pub sandboxes: ::core::option::Option<SandboxesOnHost>,
     /// What commands in this host's terminals wait to be allowed, said on its own
@@ -9218,13 +9218,6 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new worktree of folder's repository. The host
-    /// chooses where it lives; the agent's folder is the worktree. Fails the call, making no
-    /// agent, when folder is not in a repository. A name whose branch or folder
-    /// is taken gets the next free suffix; the call answers as soon as the
-    /// agent's row is written and makes the worktree in the background.
-    #[prost(message, optional, tag = "8")]
-    pub new_worktree: ::core::option::Option<NewWorktree>,
     /// The settings' model, effort and permission are a person's picks, so the
     /// host starts its later agents of this provider on them too.
     #[prost(bool, tag = "9")]
@@ -9248,6 +9241,13 @@ pub struct CreateAgentRequest {
     /// a child. A person's agent is always one, whatever this says.
     #[prost(bool, tag = "15")]
     pub top_level: bool,
+    /// Start the agent in a new worktree of folder's repository. The host
+    /// chooses where it lives; the agent's folder is the worktree. Fails the
+    /// call, making no agent, when folder is not in a repository. A name whose branch or folder
+    /// is taken gets the next free suffix; the call answers as soon as the
+    /// agent's row is written and makes the worktree in the background.
+    #[prost(message, optional, tag = "16")]
+    pub new_worktree: ::core::option::Option<NewWorktree>,
     /// What experiments attach to a create request, keyed by experiment version.
     /// The map is promised; its entries are not. Empty outside experiments.
     ///
@@ -19865,21 +19865,21 @@ pub struct Machine {
     #[prost(message, optional, tag = "3")]
     pub size: ::core::option::Option<SandboxSize>,
     /// Why its last start failed. Empty when it did not.
-    #[prost(string, tag = "5")]
+    #[prost(string, tag = "4")]
     pub problem: ::prost::alloc::string::String,
-    #[prost(int64, tag = "6")]
+    #[prost(int64, tag = "5")]
     pub made_at_ms: i64,
     /// The computer ended it for want of memory since it last slept, so what ran in
     /// it is gone.
-    #[prost(bool, tag = "7")]
+    #[prost(bool, tag = "6")]
     pub ran_out_of_memory: bool,
     /// What it has now of the computer's memory, and of the disk for itself alone.
-    #[prost(uint64, tag = "8")]
+    #[prost(uint64, tag = "7")]
     pub held_memory_mib: u64,
-    #[prost(uint64, tag = "9")]
+    #[prost(uint64, tag = "8")]
     pub held_disk_bytes: u64,
     /// As it was made for.
-    #[prost(string, tag = "10")]
+    #[prost(string, tag = "9")]
     pub repository: ::prost::alloc::string::String,
 }
 impl ::prost::Name for Machine {
@@ -19906,27 +19906,27 @@ impl ::prost::Name for DescribeMachinesRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DescribeMachinesResponse {
-    #[prost(message, optional, tag = "2")]
+    #[prost(message, optional, tag = "1")]
     pub limits: ::core::option::Option<MachineLimits>,
     /// What awake machines really hold between them, and what machines, copies
     /// and the image take on disk.
-    #[prost(uint64, tag = "3")]
+    #[prost(uint64, tag = "2")]
     pub awake_memory_mib: u64,
-    #[prost(uint64, tag = "4")]
+    #[prost(uint64, tag = "3")]
     pub used_disk_bytes: u64,
     /// Set until a machine can start.
-    #[prost(message, optional, tag = "6")]
+    #[prost(message, optional, tag = "4")]
     pub preparing: ::core::option::Option<MachinesPreparing>,
     /// The amux the service is.
-    #[prost(string, tag = "7")]
+    #[prost(string, tag = "5")]
     pub version: ::prost::alloc::string::String,
     /// How much has to go from the disk before one more fits. Zero while one
     /// does.
-    #[prost(uint64, tag = "8")]
+    #[prost(uint64, tag = "6")]
     pub short_disk_bytes: u64,
     /// How much is to be free on the disk by then, where the computer itself is
     /// short. Zero where they have what the person allows.
-    #[prost(uint64, tag = "9")]
+    #[prost(uint64, tag = "7")]
     pub wanted_free_bytes: u64,
 }
 impl ::prost::Name for DescribeMachinesResponse {
@@ -22035,66 +22035,66 @@ pub struct SandboxConfig {
     /// The devices that control it, and the sign-ins and shared files it may
     /// have. Each is kept by its own stamp, so a device that missed a removal
     /// cannot undo it by sending something newer beside it.
-    #[prost(message, repeated, tag = "3")]
+    #[prost(message, repeated, tag = "2")]
     pub values: ::prost::alloc::vec::Vec<SharedValue>,
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub cloud: ::core::option::Option<CloudToken>,
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "4")]
     pub repository: ::core::option::Option<SandboxRepository>,
     /// The provider's commands, run inside: what puts the machine to sleep,
     /// when it can do that itself, and what keeps it awake, run again and
     /// again while the sandbox is busy.
-    #[prost(string, optional, tag = "10")]
+    #[prost(string, optional, tag = "7")]
     pub sleep_with: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "11")]
+    #[prost(string, optional, tag = "8")]
     pub stay_awake_with: ::core::option::Option<::prost::alloc::string::String>,
     /// How long with nothing going on before it sleeps.
-    #[prost(uint32, tag = "12")]
+    #[prost(uint32, tag = "9")]
     pub idle_seconds: u32,
     /// The sender's clock as it sent this, to set the machine's own by, which
     /// stands still while it sleeps. It never says which of two tellings is the
     /// newer: the last to arrive is.
-    #[prost(int64, tag = "13")]
+    #[prost(int64, tag = "10")]
     pub sent_at_ms: i64,
     /// The key the sandbox answers under. A disk without it is not this
     /// sandbox's, whatever the provider says, and is left as it is: a machine
     /// may answer before its disk is back.
-    #[prost(bytes = "vec", tag = "14")]
+    #[prost(bytes = "vec", tag = "11")]
     pub pubkey: ::prost::alloc::vec::Vec<u8>,
     /// Its provider does not keep the machine's memory for as long as it
     /// sleeps, so a question left open would be lost.
-    #[prost(bool, tag = "15")]
+    #[prost(bool, tag = "12")]
     pub forgets: bool,
     /// The secret of `pubkey`, made by the device that starts the sandbox, which
     /// so knows whom to trust and what to list before there is a machine. Sent
     /// until the machine has taken it, and never after.
-    #[prost(bytes = "vec", tag = "16")]
+    #[prost(bytes = "vec", tag = "13")]
     pub identity: ::prost::alloc::vec::Vec<u8>,
     /// Nobody has set the repository up and nobody was asked to: the sandbox's
     /// agent does so first. Said once, with the work.
-    #[prost(bool, tag = "17")]
+    #[prost(bool, tag = "14")]
     pub sets_up_first: bool,
     /// The agent on one of those devices that `task` is from, when one is. Its
     /// subagent there reports to it. Said once, with the work.
-    #[prost(message, optional, tag = "21")]
+    #[prost(message, optional, tag = "15")]
     pub starter: ::core::option::Option<SandboxStarter>,
     /// The paired device whose virtual machine this is, for a sandbox on a
     /// person's own computer.
-    #[prost(message, optional, tag = "22")]
+    #[prost(message, optional, tag = "16")]
     pub device: ::core::option::Option<SandboxLine>,
     /// The person's time zone, by its IANA name (`Europe/Oslo`), as the device
     /// that sends this is in it. Empty where that device has none of its own: the
     /// sandbox then stays in the one it is in.
-    #[prost(string, tag = "23")]
+    #[prost(string, tag = "17")]
     pub time_zone: ::prost::alloc::string::String,
     /// The least form of this message the sandbox's amux has to know, to do as it
     /// says rather than leave out what it doesn't understand. One that knows less
     /// takes nothing of it and says so, and is brought up to date first. A new
     /// field that may not be left out raises it. Today's form is 1.
-    #[prost(uint32, tag = "24")]
+    #[prost(uint32, tag = "18")]
     pub needs: u32,
     /// What to do first. Absent once it has been taken.
-    #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
+    #[prost(oneof = "sandbox_config::Work", tags = "5, 6")]
     pub work: ::core::option::Option<sandbox_config::Work>,
 }
 /// Nested message and enum types in `SandboxConfig`.
@@ -22102,9 +22102,9 @@ pub mod sandbox_config {
     /// What to do first. Absent once it has been taken.
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Work {
-        #[prost(message, tag = "7")]
+        #[prost(message, tag = "5")]
         Task(super::CreateAgentRequest),
-        #[prost(message, tag = "8")]
+        #[prost(message, tag = "6")]
         MakeCopy(super::MakeCopyWork),
     }
 }
@@ -23666,20 +23666,16 @@ pub struct SandboxStatus {
     /// What would be lost with it, as it said last, which may be long ago.
     #[prost(message, repeated, tag = "18")]
     pub unpushed: ::prost::alloc::vec::Vec<UnpushedCount>,
-    /// Since when it is awake with nothing to do; absent while it works or
-    /// sleeps.
-    #[prost(int64, optional, tag = "19")]
-    pub idle_since_ms: ::core::option::Option<i64>,
     /// The plan that has no machine of its size, where it was refused for that.
-    #[prost(message, optional, tag = "20")]
+    #[prost(message, optional, tag = "19")]
     pub plan: ::core::option::Option<SandboxPlan>,
-    #[prost(message, repeated, tag = "21")]
+    #[prost(message, repeated, tag = "20")]
     pub proposal_adds: ::prost::alloc::vec::Vec<AddedNames>,
     /// No machine was made for it yet, so it may still run elsewhere.
-    #[prost(bool, tag = "22")]
+    #[prost(bool, tag = "21")]
     pub is_unmade: bool,
     /// Of its own disk, while that is nearly full.
-    #[prost(message, optional, tag = "23")]
+    #[prost(message, optional, tag = "22")]
     pub nearly_full: ::core::option::Option<DiskUse>,
 }
 impl ::prost::Name for SandboxStatus {

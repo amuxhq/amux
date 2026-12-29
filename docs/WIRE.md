@@ -364,7 +364,6 @@ message CreateAgentRequest {
   AgentSettings settings = 5;                 // model, effort, permission, mode
   repeated string args = 6;                   // a person's only
   optional PromptSubmission initial_prompt = 7;
-  optional NewWorktree new_worktree = 8;      // where its branch starts
   bool remember_model = 9;
   bool remember_effort = 10;
   bool remember_permission = 11;
@@ -374,6 +373,7 @@ message CreateAgentRequest {
     Empty newest_session = 14;
   }
   bool top_level = 15;
+  optional NewWorktree new_worktree = 16;     // where its branch starts
   map<string, bytes> experimental = 1000;
 }
 
@@ -668,6 +668,7 @@ message Snapshot {
   BackgroundJobs jobs = 13;
   ContextMeter context = 14;             // how full the context window is
   repeated ToolServer tool_servers = 15; // the provider's tool servers, where it reports them
+  optional AgentApprovals approvals = 16; // what it asked its person to allow
   map<string, bytes> experimental = 1000;
 }
 
@@ -684,6 +685,7 @@ message AgentStatus {
   }
   AgentSettings settings = 8;            // what the agent runs with now
   optional Notice notice = 10;           // what it wants of the person now
+  int64 newest_job_at_ms = 11;           // when the newest background job began; zero with none
 }
 
 message StepLine {
@@ -751,6 +753,7 @@ message Git {
   optional ChangeTotals uncommitted = 3;  // working tree against HEAD
   optional ChangeTotals on_branch = 4;    // from where the branch left its base to the working tree
   optional Checkout checkout = 5;         // the working tree the agent's directory is in
+  bool pushed = 6;                        // origin has a branch of this name too
 }
 message ChangeTotals { uint32 files = 1; uint32 added = 2; uint32 removed = 3; }
 ```
@@ -927,6 +930,7 @@ message Envelope {
     MessageBody message = 4;    // text, attachments
     ChildReport report = 5;
   }
+  bool cannot_answer = 6;       // no answer can reach the sender: the recipient is in a sandbox
 }
 
 message ChildReport {

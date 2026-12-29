@@ -87,6 +87,11 @@ pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
             node.clear_toggled();
             node.set_selected(on == Toggled::True);
         }
+        // Neither reader has a word for a row of a list of choices, and would
+        // read it as words that do nothing.
+        if node.role() == Role::ListBoxOption {
+            node.set_role(Role::Button);
+        }
         // A link among words is as large as the words.
         let pressed = node.supports_action(Action::Click) || node.is_disabled();
         if pressed

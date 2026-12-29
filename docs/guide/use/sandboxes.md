@@ -577,8 +577,13 @@ used may only say that it's asleep.
 
 A sandbox goes 28 days after you settle its last chat, once everything in it is
 pushed. amux wakes it and asks first. If commits, changed files or files outside
-Git exist only there, or it can't be reached, it stays until you delete it. Writing to it
-starts the 28 days over.
+Git exist only there, or it can't be reached, it stays until you delete it. One
+you started without a repository always stays. Writing to it starts the 28 days
+over.
+
+On your own computer, settled ones can go sooner. When the disk you gave
+sandboxes is nearly full, those settled longest ago make room for the next, by
+the same rule: only once everything in them is pushed.
 
 ### See what a repository has
 

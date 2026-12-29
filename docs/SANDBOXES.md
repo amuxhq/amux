@@ -271,9 +271,11 @@ And one goes by itself 28 days after its last chat was settled
 whose disk is short, those settled longest first and no more than make the
 room. Any of the person's devices does it in its hourly round. It first wakes
 the sandbox and asks what is nowhere else, as it does for a person who deletes
-one: what the list says of that is as old as the last link to it, and only
-shown. A sandbox that has any, or can't be reached, is put back to sleep, stays,
-and is asked again a week later. Writing to a chat opens it, and the 28 days
+one: what the list says of that is as old as the last link to it. One the list
+says has any is not woken, since only somebody in it changes that. Nor does one
+for no repository ever go: it works where Git sees nothing. One that can't be
+reached stays, ends the round for whatever it is on, and is asked again a week
+later, or in the next round and last where the disk is short. Writing to a chat opens it, and the 28 days
 start over the next time all are settled; a sandbox that somebody went back to
 while it was asked is not deleted.
 

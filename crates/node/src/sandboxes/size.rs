@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use prost::Message as _;
 use sandbox_core::provider::{Facts, MachineName, Power, Size};
+use tokio::time::Instant;
 use wire::{ErrorCode, SandboxSize, SharedSandboxMachine};
 
 use super::status::wire_size;
@@ -19,6 +20,29 @@ use crate::shared::sandboxes::{MACHINE, SIZE};
 /// How long between looks at whether it can be restarted, and whether it is
 /// down.
 const LOOK: Duration = Duration::from_secs(2);
+/// The longest it may take to be down and up again, once nothing is at work in
+/// it. It has its new size whenever it wakes after that.
+const RESTARTS_WITHIN: Duration = Duration::from_secs(10 * 60);
+
+/// What a restart does next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    Look,
+    Wake,
+    Leave,
+}
+
+/// By the machine's `power`, which is none where it is gone and an error where
+/// its account did not say, `waited` after nothing was at work in it.
+fn next(power: Result<Option<Power>, ()>, waited: Duration) -> Next {
+    match power {
+        Ok(Some(Power::Asleep)) => Next::Wake,
+        // It comes up no more, or is gone.
+        Ok(Some(Power::Broken) | None) => Next::Leave,
+        _ if waited >= RESTARTS_WITHIN => Next::Leave,
+        _ => Next::Look,
+    }
+}
 
 /// The next size up from `size`.
 fn bigger(facts: &Facts, size: SandboxSize) -> Option<Size> {
@@ -97,27 +121,62 @@ impl ProfileRuntime {
 
 /// Puts the sandbox to sleep, and once its machine is down has it up again.
 async fn restart(runtime: &Runtime, unit: &Unit) {
+    let mut since = None;
     loop {
         let Some(me) = runtime.upgrade() else { return };
         let Some(sandbox) = me.shared_sandbox(unit.id) else {
             return;
         };
         if unit.standing.borrow().up {
+            since = None;
             // Refused while something is at work in it, which is asked about
             // again.
             let _ = me.sleep_now(unit.id).await;
-        } else if let Some((provider, _)) = me.account_of(&sandbox.started.sandbox_provider_id)
-            && let Some(machine) = sandbox.machine.machine
-            && let Ok(listing) = provider.list().await
-        {
-            match listing.machine(&MachineName(machine.name)) {
-                None => return,
-                Some(machine) if machine.power == Power::Asleep => break,
-                Some(_) => {}
+            drop(me);
+        } else {
+            let since = *since.get_or_insert_with(Instant::now);
+            let account = me.account_of(&sandbox.started.sandbox_provider_id);
+            drop(me);
+            let looks = async {
+                let (provider, _) = account.ok_or(())?;
+                let listing = provider.list().await.map_err(drop)?;
+                let machine = sandbox.machine.machine.ok_or(())?;
+                let machine = listing.machine(&MachineName(machine.name));
+                Ok(machine.map(|machine| machine.power))
+            };
+            let within = since + RESTARTS_WITHIN;
+            let power = tokio::time::timeout_at(within, looks).await;
+            match next(power.unwrap_or(Err(())), since.elapsed()) {
+                Next::Look => {}
+                Next::Leave => return,
+                Next::Wake => {
+                    let _ = tokio::time::timeout_at(within, awake(runtime, unit.id)).await;
+                    return;
+                }
             }
         }
-        drop(me);
         tokio::time::sleep(LOOK).await;
     }
-    drop(awake(runtime, unit.id).await);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_restart_ends_whatever_becomes_of_the_machine() {
+        let (soon, late) = (Duration::from_secs(5), RESTARTS_WITHIN);
+        let of = |power: Power| Ok(Some(power));
+        for (power, at_first, at_last) in [
+            (of(Power::Asleep), Next::Wake, Next::Wake),
+            (of(Power::Stopping), Next::Look, Next::Leave),
+            (of(Power::Paused), Next::Look, Next::Leave),
+            (of(Power::Broken), Next::Leave, Next::Leave),
+            (Ok(None), Next::Leave, Next::Leave),
+            (Err(()), Next::Look, Next::Leave),
+        ] {
+            let does = [next(power, soon), next(power, late)];
+            assert_eq!(does, [at_first, at_last], "{power:?}");
+        }
+    }
 }

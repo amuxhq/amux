@@ -606,6 +606,9 @@ impl ProfileRuntime {
         let Some(sandbox) = self.shared_sandbox(id).filter(|_| !self.is_deleted(id)) else {
             return;
         };
+        if let Err(error) = self.passes_on_unpushed(id, said.unpushed.clone()) {
+            tracing::warn!(error = %error.message, sandbox = %id, "what isn't pushed is not in the list");
+        }
         if let Some(script) = &said.copy_is_old_for {
             self.refresh_copy(id, &sandbox, script);
         }
@@ -731,7 +734,7 @@ async fn linked_to(runtime: &Runtime, unit: &Unit) -> Option<tonic::transport::C
 }
 
 /// Waits a moment; whether the sandbox is still looked after.
-async fn waits(runtime: &Runtime, unit: &Unit) -> bool {
+pub(super) async fn waits(runtime: &Runtime, unit: &Unit) -> bool {
     tokio::time::sleep(AGAIN).await;
     runtime
         .upgrade()

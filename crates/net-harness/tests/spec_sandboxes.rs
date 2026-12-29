@@ -10,7 +10,7 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
-use node::shared::sandboxes::{Sandbox, SetUpAt, is_deleted, sandbox};
+use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
 use node::{Push, Pushed};
 use prost::Message as _;
 use provider_fakes::script::{AcpAgent, Ask, Question, Script, Step, TurnTokens};
@@ -1807,50 +1807,94 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
 }
 
 /// Four weeks after its chat is settled a sandbox goes by itself, once it has
-/// said that everything in it is pushed; with work that isn't, it stays.
+/// said that everything in it is pushed. One that said it has work which isn't
+/// is left asleep, until somebody was in it and it no longer has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_settled_long_ago_goes_once_everything_in_it_is_pushed() {
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-    let world = World::new(&["desk"], quick(), two_turns()).await;
-    if world.ground.is_real() {
+    // One that clears disks left alone has each woken now and then as well.
+    let quick = quick();
+    let facts = Facts {
+        touch_every: None,
+        ..quick.facts
+    };
+    let keeps_disks = Traits { facts, ..quick };
+    let mut world = World::new(&["desk"], keeps_disks, two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
         return world.end().await;
+    };
+    let mut settled = Vec::new();
+    for has_work in [true, false] {
+        (world.sandbox, world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+        settled.push((world.sandbox, world.agent));
+        let first = net_harness::submission(b"open-the-shop-01", "Open the shop.");
+        let task = world.task(&format!("task-{has_work}"), Some(first));
+        let mut service = world.service("desk").await;
+        service.start_task(task).await.unwrap();
+        world.until_says("desk", OPENED).await;
+        if has_work {
+            world.preview_delete("desk").await;
+            world
+                .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+                .await;
+        }
+        let desk = world.net.person("desk").await.unwrap();
+        let chat = desk.agent(&world.chat());
+        chat.set_filing(wire::Filing::Closed).await.unwrap();
+        world
+            .until("it to be settled, and what it has said", || async {
+                let it = world.shared("desk").ok_or("it is gone")?;
+                let is_said = it.said.unpushed.is_some() && it.has_work() == has_work;
+                (it.filed.settled_at_ms.is_some() && is_said)
+                    .then_some(())
+                    .ok_or("not yet")
+            })
+            .await
+            .unwrap();
     }
-    world.start("desk").await;
-    world.until_says("desk", OPENED).await;
+    world
+        .until("both to sleep", || async {
+            let machines = world.machines().await;
+            let asleep = |machine: &Machine| machine.power == Power::Asleep;
+            (machines.len() == 2 && machines.iter().all(asleep))
+                .then_some(())
+                .ok_or(format!("{machines:?}"))
+        })
+        .await
+        .unwrap();
+    let (had_work, _) = settled[0];
+    let wakes = || {
+        let of = had_work.simple().to_string();
+        let rules = folders.rules();
+        let starts = rules.starts.iter();
+        starts.filter(|(name, _)| name.0.contains(&of)).count()
+    };
+    let before = wakes();
+
+    world.passes(28 * DAY).await;
+    world
+        .until("the one with no work to go", || async {
+            let left = world.machines().await.len();
+            (left == 1).then_some(()).ok_or(left)
+        })
+        .await
+        .unwrap();
+    (world.sandbox, world.agent) = settled[0];
+    world.until_power(Power::Asleep).await;
+    assert_eq!(wakes(), before, "it was woken to be asked again");
+
     world.preview_delete("desk").await;
+    world.on_machine(&format!("{IN_SHOP} && rm till.txt")).await;
     world
-        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
-        .await;
-    let desk = world.net.person("desk").await.unwrap();
-    let chat = desk.agent(&world.chat());
-    chat.set_filing(wire::Filing::Closed).await.unwrap();
-    world
-        .until("it to be settled", || async {
-            let at = world.shared("desk").and_then(|it| it.filed.settled_at_ms);
-            at.ok_or("not yet")
+        .until("the list to say that it has no work", || async {
+            let it = world.shared("desk").ok_or("it is gone")?;
+            (!it.has_work()).then_some(()).ok_or("it has")
         })
         .await
         .unwrap();
     world.until_power(Power::Asleep).await;
-
-    world.passes(28 * DAY).await;
-    // It is asked, and has something nobody else has.
-    world.until_power(Power::Running).await;
-    world.until_power(Power::Asleep).await;
-    let runtime = world.net.runtime("desk").unwrap();
-    assert!(
-        !runtime
-            .shared()
-            .read(|list| is_deleted(list, world.sandbox))
-    );
-    drop(runtime);
-
-    world.preview_delete("desk").await;
-    world.on_machine(&format!("{IN_SHOP} && rm till.txt")).await;
-    world.until_power(Power::Asleep).await;
-    world.passes(8 * DAY).await;
+    world.passes(Duration::from_secs(60 * 60)).await;
     world.until_nowhere().await;
-    drop(desk);
     world.end().await;
 }
 

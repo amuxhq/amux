@@ -5,10 +5,11 @@ use std::time::Duration;
 use prost::Message as _;
 use shared_values::List;
 use wire::{
-    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SharedDeleted, SleepRequest,
-    UnpushedWork, WatchSandboxRequest,
+    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SandboxState, SharedDeleted,
+    SleepRequest, UnpushedWork, WatchSandboxRequest,
 };
 
+use super::tend::waits;
 use super::unmade::is_unmade;
 use super::{Runtime, Unit, awake};
 use crate::HostId;
@@ -115,7 +116,15 @@ pub(crate) async fn preview_delete(
         return Ok(PreviewDeleteSandboxResponse::default());
     }
     drop(me);
-    let said = match tokio::time::timeout(SAYS_WITHIN, unpushed(runtime, id)).await {
+    let says = async {
+        match unpushed(runtime, id).await {
+            // The link to one that was woken may be there only as it goes to
+            // sleep again, with no time left to answer.
+            Err(_) if waits(runtime, &unit).await => unpushed(runtime, id).await,
+            said => said,
+        }
+    };
+    let said = match tokio::time::timeout(SAYS_WITHIN, says).await {
         Ok(Ok(unpushed)) => {
             return Ok(PreviewDeleteSandboxResponse {
                 unpushed,
@@ -148,11 +157,29 @@ async fn unpushed(runtime: &Runtime, id: HostId) -> Result<Vec<UnpushedWork>, wi
         Err(status) => Err(status),
     };
     let state = said.map_err(|status| said_by(&status))?;
-    let state = state.and_then(|said| said.state).unwrap_or_default();
-    Ok(state.unpushed)
+    let state = state.and_then(|said| said.state);
+    unpushed_in(state)
+}
+
+/// What a sandbox says that only it has. One that says nothing has not said that
+/// nothing would be lost.
+fn unpushed_in(state: Option<SandboxState>) -> Result<Vec<UnpushedWork>, wire::Error> {
+    let silent = || wire_error(ErrorCode::Unavailable, "it did not say what it holds");
+    Ok(state.ok_or_else(silent)?.unpushed)
 }
 
 pub(super) fn said_by(status: &tonic::Status) -> wire::Error {
     link_layer::net_error::from_status(status)
         .unwrap_or_else(|| wire_error(ErrorCode::Unavailable, status.message()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sandbox_that_says_nothing_has_not_said_that_nothing_is_lost() {
+        assert!(unpushed_in(None).is_err());
+        assert_eq!(unpushed_in(Some(SandboxState::default())), Ok(Vec::new()));
+    }
 }

@@ -235,8 +235,8 @@ pub(crate) struct Sandboxes {
     /// What each account charged and has, by account.
     charges: Mutex<BTreeMap<Vec<u8>, charges::Charges>>,
     strangers: watch::Sender<chores::Strangers>,
-    /// When each that may go was last asked here, and stayed.
-    stayed: Mutex<BTreeMap<HostId, i64>>,
+    /// When each that may go was last asked here, and said nothing.
+    was_silent: Mutex<BTreeMap<HostId, i64>>,
     /// What those on each of the person's own computers take there.
     takes: Mutex<BTreeMap<Vec<u8>, takes::OnComputer>>,
     /// The copies whose making is followed from step to step here.
@@ -258,7 +258,7 @@ impl Sandboxes {
             tells: Mutex::default(),
             charges: Mutex::default(),
             strangers: watch::Sender::default(),
-            stayed: Mutex::default(),
+            was_silent: Mutex::default(),
             takes: Mutex::default(),
             carried: Mutex::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
@@ -327,6 +327,7 @@ impl ProfileRuntime {
         let mut relay = None;
         // At once, so no call is served before: one to a sandbox not taken on
         // yet is refused, where it is to wait until that is awake.
+        self.drop_left_tasks();
         let mut new = self.find_sandboxes();
         tokio::spawn(async move {
             // Dropped with this one, which is aborted as the profile stops.

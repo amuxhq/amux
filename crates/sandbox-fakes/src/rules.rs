@@ -212,8 +212,8 @@ pub struct Rules {
     largest: Option<u32>,
     /// Every machine ever made, to be held against how many should have been.
     pub created: Vec<MachineName>,
-    /// When each start was asked for that counts.
-    pub starts: Vec<Duration>,
+    /// Which machine each start that counts was of, and when it was asked for.
+    pub starts: Vec<(MachineName, Duration)>,
     /// How often its machines were listed.
     pub looks: usize,
 }
@@ -422,7 +422,7 @@ impl Rules {
     }
 
     /// Refuses when one more machine awake would be too many.
-    fn room(&mut self, size: Size, now: Duration) -> Result<(), ProviderError> {
+    fn room(&mut self, name: &MachineName, size: Size, now: Duration) -> Result<(), ProviderError> {
         if let Some(gb) = self.largest.filter(|gb| size.memory_gb > *gb) {
             return Err(ProviderError::Refused {
                 said: format!("memory can't be higher than {gb} GB"),
@@ -430,15 +430,16 @@ impl Rules {
             });
         }
         if let Some((most, within)) = self.traits.starts_within {
-            let lately = self.starts.iter().filter(|at| **at + within > now);
+            let lately = self.starts.iter().map(|(_, at)| *at);
+            let lately = lately.filter(|at| *at + within > now);
             if let Some(first) = lately.clone().next().filter(|_| lately.count() >= most) {
                 return Err(ProviderError::StartsUsed {
-                    retry_after: *first + within - now,
+                    retry_after: first + within - now,
                     said: format!("you used all {most} starts"),
                 });
             }
         }
-        self.starts.push(now);
+        self.starts.push((name.clone(), now));
         if self.awake() < self.traits.most_awake {
             return Ok(());
         }
@@ -489,7 +490,7 @@ impl Rules {
                     }
                     return Ok(Answer::Machine(self.machine(&id, held)));
                 }
-                self.room(*size, now)?;
+                self.room(name, *size, now)?;
                 let copy = match from {
                     From::Base => None,
                     From::Copy(copy) if self.copies.contains_key(copy) => Some(copy.clone()),
@@ -520,9 +521,10 @@ impl Rules {
                 Ok(Answer::Machine(machine))
             }
             Call::Start { id, size } => {
-                let state = self.machines.get(id).ok_or(ProviderError::Gone)?.state;
+                let held = self.machines.get(id).ok_or(ProviderError::Gone)?;
+                let (name, state) = (held.name.clone(), held.state);
                 if let State::Asleep(_) = state {
-                    self.room(*size, now)?;
+                    self.room(&name, *size, now)?;
                 }
                 let deadline = self.traits.facts.deadline.map(|ahead| now + ahead);
                 let memory = self.traits.facts.memory;

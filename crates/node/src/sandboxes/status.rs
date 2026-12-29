@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
-use sandbox_core::chores::KEPT;
+use sandbox_core::chores::{KEPT, goes_by_itself};
 use sandbox_core::device::Held;
 use sandbox_core::provider::Size;
 use sandbox_guest::files::names;
@@ -129,11 +129,12 @@ impl ProfileRuntime {
     fn status_of(&self, id: HostId, whole: Sandbox) -> SandboxStatus {
         let is_unmade = is_unmade(&whole);
         let takes = self.takes_of(&whole);
+        let goes = goes_by_itself(!whole.started.repository.is_empty(), whole.has_work());
+        let settled_at = whole.filed.settled_at_ms.filter(|_| goes);
         let unpushed = whole
             .said
             .unpushed
             .map_or_else(Vec::new, |said| said.folders);
-        let settled_at = whole.filed.settled_at_ms.filter(|_| unpushed.is_empty());
         let sandbox = whole.started;
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());

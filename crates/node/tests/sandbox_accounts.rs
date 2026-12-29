@@ -5,9 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use node::Launch;
 use node::shared::files::files_of;
 use node::shared::providers::{Accounts, connected};
+use node::{Launch, Role};
 use sandbox_core::device::{APPLY, TOO_OLD, UPDATE};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
@@ -80,6 +80,58 @@ impl SandboxProvider for Pretend {
     async fn delete_copy(&self, _: &CopyRef) -> Result<(), ProviderError> {
         unreachable!()
     }
+}
+
+/// What a new sandbox is to be handed has its key in it, so none is kept for a
+/// sandbox that never came to be: not after a start that failed, nor where amux
+/// ended in the middle of one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_leaves_no_key() {
+    let install = Install::new();
+    let tasks = install.profile_dir().join("sandbox-tasks");
+    std::fs::create_dir_all(&tasks).unwrap();
+    std::fs::write(tasks.join(uuid::Uuid::from_bytes([6; 16]).to_string()), "").unwrap();
+    let launch = Launch {
+        accounts: Accounts::new(|_, key| Some(Arc::new(Pretend(key.to_owned())))),
+        ..quiet_launch()
+    };
+    let daemon = node::start(install.serving("boot-1", launch), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    assert!(!runtime.starts_a_sandbox(), "nobody knows that one");
+
+    let account = wire::SharedSandboxProvider {
+        kind: Kind::Boat as i32,
+        key: "key".into(),
+        ..Default::default()
+    };
+    let name = format!("sandbox-provider/{}", uuid::Uuid::new_v4());
+    let account = prost::Message::encode_to_vec(&account);
+    runtime.shared().set(&name, account).unwrap();
+    // A host of that id has another key, so the sandbox can't have it.
+    let id = uuid::Uuid::from_bytes([7; 16]);
+    let edge = runtime.edge().unwrap();
+    let taken = wire::SharedDevice {
+        pubkey: edge.public_key().to_vec(),
+        ..Default::default()
+    };
+    edge.assign(id, taken, Role::Peer).await.unwrap();
+    let task = wire::StartTaskRequest {
+        sandbox_id: id.as_bytes().to_vec(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: vec![8; 16],
+            provider: "claude".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let failed = service.start_task(task).await.unwrap_err();
+    assert!(failed.message().contains("starting a sandbox"), "{failed}");
+    assert!(!runtime.starts_a_sandbox());
+    drop((service, edge, runtime));
+    daemon.shutdown().await.unwrap();
 }
 
 /// A key the provider refuses is said to be, in its words, and another is

@@ -32,7 +32,7 @@ It needs Apple silicon and macOS 15.
 | Clones by | XFS or btrfs, else a pool | APFS |
 | Network | A link and `nft` rules | The engine opens each connection itself |
 | Address | One for each machine | The same for all, as no two meet |
-| What a machine holds | The `anon` of its cgroup | The footprint of its process |
+| What a machine holds | The `anon` of its cgroup | The footprint of its process, less what macOS counts twice there |
 | When memory is short | The kernel holds all machines to what was given | Nothing does without root: macOS swaps and slows down |
 | What was given of the disk | Can't be made less than the pool | Goes both ways |
 | Memory that is free | Goes back when the machine sleeps | Goes back as Linux frees it |
@@ -78,10 +78,18 @@ Machines take processors a class below what a person starts themselves
 
 The rules are [a Linux computer's](SANDBOX_COMPUTERS.md#limits). No kernel holds the
 machines to a limit here, so macOS's own word is listened to besides: while it
-says that memory is short no machine starts, and those doing nothing are asked to
-sleep; once it says that it is critical, one that somebody isn't looking at is
-stopped and saved. What the Mac could give is what macOS itself goes by when it
+says that memory is short, those doing nothing are asked to sleep; once it says
+that it is critical, no machine starts, and one that somebody isn't looking at is
+stopped and saved. It says that it is short as soon as half of all memory is in
+use, which a person's own programs do for days on end, so that alone keeps
+none from starting. What the Mac could give is what macOS itself goes by when it
 asks programs for memory back (`kern.memorystatus_level`).
+
+macOS counts a page of a machine's memory once for the machine and once more
+where the engine touched it for a device, which came to 300 MB of the 890 that a
+new machine of 8 GB had. So the service looks now and then at every page of the
+process (`os::system::written_memory`), and takes off what is there once and
+counted twice. Activity Monitor doesn't.
 
 A clone shares its blocks with what it was made from, so a file's size says
 little. What counts is what APFS says no other file has of it.
@@ -167,6 +175,28 @@ with a line `device: /tmp/sandboxes/service.sock` in the file.
 `AMUX_TEST_MAC_SANDBOXES=/tmp/sandboxes` lets the ignored test that uses a
 computer's machines as a paired device does
 (`sandbox_computers::a_computers_machines_are_used_over_the_link_to_it`) use a Mac's.
+
+Two stories are told with whole sandboxes on this Mac, from a chat's first
+message on: how long ten take to start and to wake, and what becomes of eight
+that build at once in 16 GB. They need pretend agents on the image, and nobody
+signed in anywhere:
+
+```sh
+just live sandbox-stories pack --arm any-certificate.pem /tmp/pack.tgz
+echo "device: /tmp/sandboxes/service.sock" > /tmp/keys
+echo '{"pack": "/tmp/pack.tgz", "provider": "device", "keys": "/tmp/keys",
+  "times": "/tmp/times.txt"}' > /tmp/ground.json
+just live sandbox-stories run /tmp/ground.json \
+  spec_this_computer::an_image_with_pretend_agents_is_made
+cp -Rc /tmp/sandboxes/store/copies/stocked /tmp/image   # turn on again with this one
+just live sandbox-stories run /tmp/ground.json \
+  spec_this_computer::ten_start_from_the_copy_and_wake_from_sleep
+```
+
+The one of eight wants `"by_hand": true` in that file, so that sandboxes sleep
+when a person's would. What each held, how it stood and what macOS said of its
+memory is in the file `times` names, once a second.
+
 `vmd-proof cycles` and `cuts` have databases sleep and wake while the service, or
 everything, is killed; `$VMD_KILL` is a script that does it, given the name of
 the unit it is on a Linux computer. `vmd-proof sleep-all` is what amux does as it is

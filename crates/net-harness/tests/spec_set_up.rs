@@ -1221,7 +1221,7 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     String::from_utf8(looked.stdout).unwrap()
 }
 
-fn share_file(world: &World, address: &str, path: &str, contents: &str) {
+pub(crate) fn share_file(world: &World, address: &str, path: &str, contents: &str) {
     let file = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
         ..wire::SharedFile::default()

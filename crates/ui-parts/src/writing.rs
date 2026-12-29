@@ -27,9 +27,8 @@ pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool, here
             match away {
                 AwayReason::DeviceRevoked => format!("{host} unpaired {}", here),
                 AwayReason::DeviceSignedOut => capital(&format!("{} is signed out", here)),
-                AwayReason::Offline | AwayReason::RelayNeedsPro => {
-                    format!("{host} is offline")
-                }
+                AwayReason::Offline => format!("{host} is offline"),
+                AwayReason::RelayNeedsPro => format!("{host} is away"),
             }
         }
     };
@@ -124,7 +123,7 @@ pub fn refusal(refused: &Refusal) -> String {
         RefusalReason::Exiting => "it was exiting",
         RefusalReason::AgentClosed => "it is settled",
         RefusalReason::Draining => "its device is shutting down",
-        RefusalReason::HostUnreachable => "its device is away",
+        RefusalReason::HostUnreachable => "its device is offline",
         RefusalReason::Unsupported => "this agent can’t take it",
         RefusalReason::ClosedAsk => "the ask had already closed",
         RefusalReason::NotQueued => "it was no longer queued",

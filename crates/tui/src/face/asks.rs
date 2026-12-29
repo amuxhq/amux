@@ -1469,7 +1469,7 @@ pub(crate) fn refusal_words(refusal: &ui_state::Refusal) -> String {
         ui_state::RefusalReason::AgentClosed => "it was settled",
         ui_state::RefusalReason::Exiting => "it was exiting",
         ui_state::RefusalReason::Draining => "its device is shutting down",
-        ui_state::RefusalReason::HostUnreachable => "its device is away",
+        ui_state::RefusalReason::HostUnreachable => "its device is offline",
         ui_state::RefusalReason::Unsupported => "this agent can’t take it",
         ui_state::RefusalReason::ClosedAsk => "the ask had already closed",
         ui_state::RefusalReason::NotQueued => "it was no longer queued",

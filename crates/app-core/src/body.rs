@@ -1195,6 +1195,7 @@ impl Body {
             (Some(ActivityNotice::StartingSandbox { .. }), _) | (_, None) => sandbox.line,
             (_, at_work) => at_work,
         };
+        let at_work = feed.activity.is_some();
         let mut composer = chat
             .composer
             .view(id, &chat.around, &profile.sandboxes, told)?;
@@ -1218,7 +1219,7 @@ impl Body {
                 agent: profile.fleet.agent(id, told)?,
                 gone: chat.around.gone,
                 sandbox: sandbox.notice,
-                sandbox_lacks: sandbox.lacks,
+                sandbox_lacks: sandbox.lacks.filter(|_| at_work),
                 sandbox_wait,
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),

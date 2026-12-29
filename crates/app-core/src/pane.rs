@@ -155,7 +155,8 @@ parts! {
         /// Why its agent is not at work, where that is about the sandbox it
         /// is in.
         sandbox: Option<Notice>,
-        /// What could not be brought to that sandbox, as it is set up.
+        /// What could not be brought to that sandbox, while its agent works
+        /// where nothing is set up yet.
         sandbox_lacks: Option<Lacks>,
         /// What a tool that has nothing to show yet says of that sandbox
         /// ([`ChatPane::instead_of`]).

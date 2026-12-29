@@ -6,6 +6,7 @@ use std::rc::Rc;
 use block2::RcBlock;
 use gui::geom::{Point, point, rect};
 use gui::paint::Frame;
+use gui::window::accesskit::ActionRequest;
 use gui::window::{
     Around, Ask, Bounce, Clip, Content, Fingers, Input, Keyboard as HasKeys, Phone, ScrollBars,
     Time, Touch, Touching, Under, Wants, Window,
@@ -61,6 +62,10 @@ pub struct Inner {
     /// was.
     untold: Cell<bool>,
     told_at: Cell<Time>,
+    /// A screen reader's action is under way. AccessKit holds what it knows of
+    /// the page until it is over, and a keyboard that leaves with it can lay
+    /// the page out within it.
+    acting: Cell<bool>,
     stack: Stack,
     keyboard: OnceCell<Keyboard>,
     covers: Cell<Covers>,
@@ -431,6 +436,7 @@ impl View {
             stale: Cell::new(true),
             drew: Cell::new(false),
             untold: Cell::new(false),
+            acting: Cell::new(false),
             told_at: Cell::new(Time::ZERO),
             stack: Stack::default(),
             keyboard: OnceCell::new(),
@@ -492,6 +498,13 @@ impl View {
     pub(crate) fn tell(&self, input: Input) {
         self.content().input(input, now());
         self.follow();
+    }
+
+    /// The same for what a screen reader does.
+    pub(crate) fn acts(&self, request: ActionRequest) {
+        self.ivars().acting.set(true);
+        self.tell(Input::Access(request));
+        self.ivars().acting.set(false);
     }
 
     /// Has the content's news be seen, where they came from elsewhere than
@@ -807,7 +820,7 @@ impl View {
     /// Tells a screen reader of what was drawn since it was last told.
     fn tell_reader(&self) {
         let ivars = self.ivars();
-        if ivars.untold.replace(false) {
+        if !ivars.acting.get() && ivars.untold.replace(false) {
             ivars.told_at.set(now());
             ivars.access.update(&ivars.content, self.scale() as f32);
         }

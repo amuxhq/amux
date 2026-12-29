@@ -3812,7 +3812,7 @@ fn a_repository_is_chosen_from_github_or_typed() {
 /// What amux could not bring is said while the first sandbox of a repository
 /// is set up, and leads to where it is added.
 #[test]
-fn a_chat_says_that_there_is_no_env_as_its_repository_is_set_up() {
+fn a_chat_says_that_there_is_no_env_while_nothing_is_set_up() {
     let mut desk = desk_with(true, all_well);
     let agent = desk.in_chat();
     let lacks = |desk: &Desk| {
@@ -3833,7 +3833,10 @@ fn a_chat_says_that_there_is_no_env_as_its_repository_is_set_up() {
         "amux has no `.env` for notes. If it needs one, add it."
     );
     is(&mut desk, other, SandboxStep::Unspecified);
-    assert_eq!(lacks(&desk), None, "it is at work");
+    assert_eq!(lacks(&desk), None, "nothing goes on there");
+    desk.sandbox.say(&agent, "go on");
+    desk.w.settle();
+    assert_eq!(lacks(&desk), Some(said.clone()), "its agent is at work");
     desk.press(&said.add.act);
     let sheet = desk.app.screen().pages.sandboxes_around.sheet.clone();
     assert!(sheet.is_some_and(|sheet| sheet.text.is_some()));

@@ -1027,7 +1027,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(
         &pane,
         &[
-            "desk away · this device is signed out",
+            "desk is out of reach · this device is signed out",
             "can’t send until this device signs in",
         ],
     )?;
@@ -1037,7 +1037,7 @@ fn keep_authority(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "blocked-hosts")?;
     journey.keys(&pane, &["Escape"])?;
     journey.open_chat(&pane, "guarded")?;
-    journey.wait_terms(&pane, &["desk away · this device is signed out"])?;
+    journey.wait_terms(&pane, &["desk is out of reach · this device is signed out"])?;
     journey.type_text(&pane, unsent)?;
     journey.keys(&pane, &["Enter"])?;
     journey.wait_terms(&pane, &[unsent, "can’t send until this device signs in"])?;
@@ -1740,8 +1740,10 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
         "the sheet that takes the page's code",
     )?;
     journey.frame(&pane, "code")?;
-    journey.type_text(&pane, provider_fakes::sign_in::PASTED_CODE)?;
-    journey.keys(&pane, &["Enter"])?;
+    // The code and Enter in one go, as somebody types who doesn't wait for
+    // the screen: Sign In can be pressed only once the code is there.
+    let code = provider_fakes::sign_in::PASTED_CODE;
+    journey.type_text(&pane, &format!("{code}\r"))?;
     journey.wait(
         &pane,
         |frame| at_rest(frame, &["Message expired"]) && !frame.contains("Sign In"),

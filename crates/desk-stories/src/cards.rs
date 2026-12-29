@@ -146,7 +146,7 @@ fn trouble(screens: &Screens) {
         "{standing:?}"
     );
     assert!(
-        standing.contains(&Some(ChildStanding::Away)),
+        standing.contains(&Some(ChildStanding::Offline)),
         "{standing:?}"
     );
     let lines = card.subagents.iter().chain(&card.over);

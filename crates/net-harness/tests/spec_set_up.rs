@@ -521,6 +521,36 @@ async fn a_key_an_agent_adds_is_offered_by_its_name_and_is_in_the_next_sandbox()
     story.world.end().await;
 }
 
+/// Whoever says no to a key is not asked about it for a later sandbox. Another
+/// one that its agent adds beside it is offered alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_its_person_said_no_to_is_not_offered_again() {
+    let mut story = Story::new(&[]).await;
+    story.saves(WORKS);
+    share_file(&story.world, SHOP, ".env", "PORT=3000\n");
+    let adds = |lines: &str| {
+        let steps = [
+            runs(&format!("printf '{lines}' >> .env")),
+            vec![asks("It needs these.")],
+            says_and_ends(OPENED),
+        ];
+        steps.concat()
+    };
+    let stripe = format!("STRIPE_KEY={SECRET}\\n");
+    story.start(adds(&stripe)).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::DontUse).await;
+
+    story.start(adds(&format!("{stripe}MAIL_KEY=1\\n"))).await;
+    let asked = story.until_asked(1, 1).await;
+    let names = [wire::AddedNames {
+        path: ".env".to_owned(),
+        names: vec!["MAIL_KEY".to_owned()],
+    }];
+    assert_eq!(asked.proposal_adds, names);
+    story.world.end().await;
+}
+
 /// What a person tells every agent is where Claude and Codex look for it, with
 /// what amux says of the machine after it, and a skill's script runs.
 #[tokio::test(flavor = "multi_thread")]

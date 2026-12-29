@@ -250,6 +250,22 @@ pub fn added(
     Ok(added)
 }
 
+/// `added` without the settings that were `refused` for later sandboxes, each
+/// by its file's path and its name.
+pub fn not_refused(
+    added: Vec<AddedToFile>,
+    refused: impl Fn(&str, &str) -> bool,
+) -> Vec<AddedToFile> {
+    let left = added.into_iter().map(|mut file| {
+        let text = String::from_utf8_lossy(&file.lines);
+        let new = settings::added("", &text).into_iter();
+        let new = new.filter(|it| !refused(&file.path, &it.name));
+        file.lines = new.map(|it| it.lines).collect::<String>().into_bytes();
+        file
+    });
+    left.filter(|file| !file.lines.is_empty()).collect()
+}
+
 /// What the lines of `added` set, by name; none unless that is all there is in
 /// them.
 pub fn names(added: &AddedToFile) -> Option<Vec<String>> {
@@ -512,6 +528,22 @@ mod tests {
         assert_eq!(now("A=9"), ("A=9\nSTRIPE_KEY=sk_1\n".to_owned(), true));
         let since = "STRIPE_KEY=another";
         assert_eq!(now(since), (since.to_owned(), false));
+    }
+
+    #[test]
+    fn a_refused_setting_goes_by_its_file_and_its_name() {
+        let added = |path: &str, lines: &str| AddedToFile {
+            path: path.to_owned(),
+            lines: lines.into(),
+        };
+        let both = "API_KEY=\"a\nb\"\nMAIL_KEY=c\n";
+        let all = vec![added(".env", both), added("web/.env", both)];
+        let left = not_refused(all.clone(), |path, name| {
+            path == ".env" && name == "API_KEY"
+        });
+        let but_one = [added(".env", "MAIL_KEY=c\n"), added("web/.env", both)];
+        assert!(left == but_one);
+        assert!(not_refused(all, |_, _| true).is_empty());
     }
 
     /// A folder that is a link on this branch leads to files Git has: what a

@@ -27,7 +27,9 @@ import "amux/v1/records.proto";
 //   repository/<address>          SharedRepository
 //   set-up/<address>//<provider>  SharedSetUp
 //   set-up-script/<address>       SharedSetUpScript
-//   set-up-no/<address>//<hash>   SharedSetUpNo
+//   set-up-no/<address>//<hash>   SharedSetUpNo, to a script
+//   set-up-no/<address>//<path>//<setting>   SharedSetUpNo, to one line of a
+//                                 file
 //   set-up-proposal/<sandbox>     SharedSetUpProposal
 //   set-up-answered/<sandbox>     SharedSetUpAnswered
 //   sandbox/<id>                  SharedSandbox
@@ -247,7 +249,8 @@ message SharedSetUpScript {
   bool changed = 4;
 }
 
-// A person said no to the script with this hash, in this repository.
+// A person said no, in this repository, to the script with this hash or to
+// having later sandboxes set this in this file.
 message SharedSetUpNo {
   int64 at_ms = 1;
 }

@@ -273,8 +273,8 @@ asks nothing. The agent's own machine changes nothing for others, so an agent
 misled by what it reads can only ask. Where the chat works on a pull request
 of somebody who cannot push to the repository, the card says whose it is.
 
-**Forgetting starts over** (`ForgetSetUp`). The saved script, every no and the
-copies go, so the next sandbox's first agent is told to work it out. What
+**Forgetting starts over** (`ForgetSetUp`). The saved script, every no, those to
+keys among them, and the copies go, so the next sandbox's first agent is told to work it out. What
 agents proposed before then counts as answered: one that had proposed would
 otherwise keep every later one from trying, and a sandbox that wakes would
 bring its old proposal back.
@@ -400,7 +400,11 @@ that is shared already or a `.env*` file. A yes adds them to amux's copy as it i
 by then, and a name it already has is left alone, so two devices may both say
 yes. The lines leave the shared list with the answer. The setup script need not
 have changed; without one the proposal is of the lines alone, and says nothing
-of whether the repository can be set up.
+of whether the repository can be set up. A no is remembered by the file and the
+name (`set-up-no/<address>//<path>//<name>`), whatever the value: an agent in a
+later sandbox that adds the same key again is told that its person said no.
+Such a no says nothing of how the repository is set up, so its next agent is
+still told to work that out where nobody has.
 
 **Instructions and skills go where each agent looks**
 (`sandbox_guest::personal`):

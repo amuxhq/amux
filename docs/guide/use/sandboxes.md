@@ -333,7 +333,8 @@ If your agent needs a new key, let it write it in `.env` in its sandbox. When
 later sandboxes need it too, the agent asks you, and the card says "Adds
 `STRIPE_KEY`, as it is in this sandbox". amux shows you the name, never the
 value. **Use This Setup** adds that line to amux's copy, so every later sandbox
-has it. The list then says that the file was changed by an agent.
+has it. The list then says that the file was changed by an agent. If you choose
+**Don't Use**, amux won't ask about that key in that file again.
 
 ## Give agents your instructions and skills
 

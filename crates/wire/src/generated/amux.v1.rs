@@ -11031,7 +11031,8 @@ impl ::prost::Name for SharedSetUpScript {
         "type.googleapis.com/amux.v1.SharedSetUpScript".into()
     }
 }
-/// A person said no to the script with this hash, in this repository.
+/// A person said no, in this repository, to the script with this hash or to
+/// having later sandboxes set this in this file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SharedSetUpNo {
     #[prost(int64, tag = "1")]

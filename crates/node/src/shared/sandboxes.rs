@@ -29,8 +29,8 @@ pub const REPOSITORY: &str = "repository/";
 const SET_UP: &str = "set-up/";
 /// Where the script is that a person said yes to, by its repository's address.
 pub const SCRIPT: &str = "set-up-script/";
-/// Where it is which scripts a person said no to, by their repository's
-/// address, `//` and their hash.
+/// Where it is what a person said no to, by its repository's address, `//` and
+/// a script's hash, or the path of a file, `//` and what an agent set in it.
 pub const NO: &str = "set-up-no/";
 /// Where the newest proposal of each sandbox is, and what came of its
 /// proposals, by its host id.
@@ -165,6 +165,11 @@ pub fn no_name(address: &str, hash: &str) -> String {
     format!("{NO}{address}//{hash}")
 }
 
+/// The name a no to having `setting` in the file at `path` is kept under.
+pub fn no_to_name(address: &str, path: &str, setting: &str) -> String {
+    no_name(address, &format!("{path}//{setting}"))
+}
+
 /// Whether a person said no to exactly `script`.
 pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
     list.get(&no_name(address, &hash(script))).is_some()
@@ -172,7 +177,8 @@ pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
 
 /// Whether a person said no to any script of the repository at `address`.
 pub fn has_no(list: &List, address: &str) -> bool {
-    list.under(&no_name(address, "")).next().is_some()
+    let nos = no_name(address, "");
+    list.under(&nos).any(|(of, ..)| !of.contains("//"))
 }
 
 pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {

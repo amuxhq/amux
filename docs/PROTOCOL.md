@@ -440,7 +440,8 @@ key: an agent can read all its sandbox holds.
 (`set-up-proposal/<sandbox>`) and what came of that
 (`set-up-answered/<sandbox>`), the script a person said yes to
 (`set-up-script/<address>`) and those they said no to
-(`set-up-no/<address>//<hash>`), and the copy made with it at each provider,
+(`set-up-no/<address>//<hash>`, or `//<path>//<setting>` for what an agent
+added to a file), and the copy made with it at each provider,
 with how far the next one there is (`set-up/<address>//<provider>`). Each is a value of its own,
 so an answer on one device and progress on another never write over each other.
 An agent proposes with `ProposeSetUp`, which its sandbox says of itself

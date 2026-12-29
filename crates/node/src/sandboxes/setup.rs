@@ -36,8 +36,8 @@ use crate::runtime::ProfileRuntime;
 use crate::shared::SharedError;
 use crate::shared::files::inside;
 use crate::shared::sandboxes::{
-    ANSWERED, PROPOSAL, SCRIPT, SetUpAt, answered, has_no, is_older, no_name, proposal, proposals,
-    sandboxes, script, set_up, set_ups, set_ups_of, taken_away_at,
+    ANSWERED, PROPOSAL, SCRIPT, SetUpAt, answered, has_no, is_older, no_name, no_to_name, proposal,
+    proposals, sandboxes, script, set_up, set_ups, set_ups_of, taken_away_at,
 };
 
 /// How long before what failed is tried again.
@@ -956,6 +956,15 @@ impl ProfileRuntime {
                     self.shared()
                         .set(&name, no.encode_to_vec())
                         .map_err(failed)?;
+                }
+                for added in &proposal.adds {
+                    for setting in names(added).unwrap_or_default() {
+                        let name = no_to_name(&address, &added.path, &setting);
+                        let no = SharedSetUpNo { at_ms: at };
+                        self.shared()
+                            .set(&name, no.encode_to_vec())
+                            .map_err(failed)?;
+                    }
                 }
             }
             SetUpAnswer::Replied => {}

@@ -29,7 +29,7 @@ use super::work::{self, checkout, work_folder};
 use super::{Sandboxed, memory};
 use crate::runtime::ProfileRuntime;
 use crate::shared::files::find;
-use crate::shared::sandboxes::{has_no, said_no, script};
+use crate::shared::sandboxes::{has_no, no_to_name, said_no, script};
 use crate::workspaces::git;
 
 /// The file, in the installation's root.
@@ -466,16 +466,19 @@ impl Sandboxed {
         }
         let saved = self.saved();
         let list = super::list(&self.config.lock().unwrap());
+        let has_new = !adds.is_empty();
+        let adds = files::not_refused(adds, |path, name| {
+            list.get(&no_to_name(&address, path, name)).is_some()
+        });
         let mut script = (!has_own && !wrote.setup.trim().is_empty()).then_some(wrote);
-        let known = script.as_ref().and_then(|script| match () {
-            () if saved.as_ref().and_then(|it| it.script.as_ref()) == Some(script) => {
+        const REFUSED: &str = "Your person already said no to exactly this. Carry on without it.";
+        let known = match &script {
+            None => (has_new && adds.is_empty()).then_some(REFUSED),
+            Some(script) if saved.as_ref().and_then(|it| it.script.as_ref()) == Some(script) => {
                 Some("Nothing changed: new sandboxes already start from exactly this.")
             }
-            () if said_no(&list, &address, script) => {
-                Some("Your person already said no to exactly this. Carry on without it.")
-            }
-            () => None,
-        });
+            Some(script) => said_no(&list, &address, script).then_some(REFUSED),
+        };
         if let Some(known) = known {
             if adds.is_empty() {
                 return Ok(known.into());

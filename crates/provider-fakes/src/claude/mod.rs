@@ -40,6 +40,10 @@ pub fn main() -> i32 {
     if crate::claude::support::answered_version(&args) {
         return 0;
     }
+    if args == ["auth", "login"] {
+        let home = std::env::var_os("CLAUDE_CONFIG_DIR").unwrap_or_default();
+        return crate::sign_in::main(&std::path::Path::new(&home).join("sign-in"), &args);
+    }
     if let Some(refusal) = Args::parse(&args).managed_refusal() {
         eprintln!("Error: {refusal}");
         return 1;

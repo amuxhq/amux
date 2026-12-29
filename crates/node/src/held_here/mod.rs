@@ -100,16 +100,7 @@ impl Paths {
     }
 
     /// Those of sandboxes that this daemon holds itself.
-    pub fn own(
-        root: PathBuf,
-        socket: PathBuf,
-        has_image: bool,
-        turn_on: TurnOn,
-    ) -> std::io::Result<Self> {
-        let facts = move || Computer {
-            has_image,
-            ..facts()
-        };
+    pub fn own(root: PathBuf, socket: PathBuf, turn_on: TurnOn) -> std::io::Result<Self> {
         Ok(Paths {
             root,
             socket,
@@ -228,11 +219,10 @@ pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
 
 /// What new machines here begin as.
 fn base() -> &'static str {
-    let image = match cfg!(target_os = "macos") {
+    match cfg!(target_os = "macos") {
         true => vm_core::mac_image(),
         false => vm_core::image(),
-    };
-    image.unwrap_or_default()
+    }
 }
 
 /// What the root service says of itself, once it answers.
@@ -486,7 +476,6 @@ mod tests {
             is_a_machine: false,
             all_memory_mib: 62 << 10,
             free_disk: 314 * GIB,
-            has_image: true,
         }
     }
 

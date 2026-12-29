@@ -13,8 +13,8 @@ const SANDBOX_AMUX_ENV: &str = "AMUX_SANDBOX_AMUX";
 /// This daemon holds its sandboxes itself, from here on.
 pub fn paths(config: &InstallationConfig) -> Option<Paths> {
     let root = config.root.join("sandboxes");
-    let image = std::env::var(SANDBOX_IMAGE_ENV).ok();
-    let image = image.or_else(|| vm_core::mac_image().map(str::to_owned));
+    let image = std::env::var(SANDBOX_IMAGE_ENV);
+    let image = image.unwrap_or_else(|_| vm_core::mac_image().to_owned());
     let changed = Arc::new(tokio::sync::Notify::new());
     let amux = std::env::current_exe().ok()?;
     let inside = match std::env::var_os(SANDBOX_AMUX_ENV) {
@@ -32,18 +32,16 @@ pub fn paths(config: &InstallationConfig) -> Option<Paths> {
         image: image.clone(),
     };
     tokio::spawn(vmd::mac::hold(root.clone(), parts, changed.clone()));
-    let has_image = image.is_some();
     let turn_on = {
         let root = root.clone();
         Arc::new(move |amounts| {
-            let image = image.as_deref().unwrap_or_default();
-            vmd::mac::turn_on(&root, amounts, image).map_err(std::io::Error::other)?;
+            vmd::mac::turn_on(&root, amounts, &image).map_err(std::io::Error::other)?;
             changed.notify_one();
             Ok(())
         })
     };
     let socket = vmd::mac::socket(&root).ok()?;
-    Paths::own(root, socket, has_image, turn_on)
+    Paths::own(root, socket, turn_on)
         .inspect_err(|error| tracing::warn!(%error, "sandboxes can’t be on this Mac"))
         .ok()
 }

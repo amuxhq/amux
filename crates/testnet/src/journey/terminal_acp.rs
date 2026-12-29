@@ -41,7 +41,7 @@ const SIGNED_IN: &str = "Signed in and ready.";
 const SECOND: &str = "Now read this too.";
 const SECOND_READ: &str = "Read the second message too.";
 /// The agent's `authMethods` description, as the chat draws it.
-const SIGN_IN_HINT: &str = "Run fake-acp login in the terminal on desk.";
+const SIGN_IN_HINT: &str = "Run fake-acp login in the terminal, then send a message to try again.";
 
 /// The lines an agent the desk's config adds read from its agent process,
 /// over every agent of that id started on the desk, each as JSON.

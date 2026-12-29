@@ -1148,7 +1148,7 @@ async fn a_copy_that_is_gone_is_made_again() {
 
 /// Everywhere on the disk of a real machine that has what is on standard
 /// input in it, but for amux's own folder of what a sandbox was given, and
-/// what of a trial still runs.
+/// what a clean machine's script left running.
 const LOOKS: &str = r#"what=$(cat)
 grep -rlIaF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "$what" / 2>/dev/null | head
 ps -eo args | grep -c '[s]leep 5432' || true"#;

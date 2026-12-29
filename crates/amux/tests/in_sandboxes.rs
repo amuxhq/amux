@@ -115,6 +115,7 @@ async fn an_account_is_let_go_of_once_its_person_knows_what_stays_there() {
             repository: "github.com/acme/shop".into(),
             sandbox_provider_id: account.as_bytes().to_vec(),
             purpose: wire::SandboxPurpose::Chat as i32,
+            pubkey: vec![7 + commits as u8; 1952],
             ..Default::default()
         };
         let folder = wire::UnpushedCount {

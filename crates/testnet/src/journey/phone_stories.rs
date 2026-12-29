@@ -1222,9 +1222,7 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
 }
 
 const LIMIT: &str = "Usage limit reached · resets ";
-const SIGNED_OUT: &str = "Claude needs you to sign in";
-const SIGN_IN: &str = "Run claude and sign in with /login on desk.";
-const RETRY: &str = "Signed in elsewhere? Send a message to try again.";
+const SIGNED_OUT: &str = "Claude isn’t signed in on desk.";
 
 fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
@@ -1256,13 +1254,12 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
 
     // A refused credential puts a notice over the composer: Claude must be
     // signed in again on the host it runs on. The composer still sends, and
-    // sending is the retry once Claude is signed in elsewhere.
+    // sending is the retry once Claude is signed in there.
     leave_chat(journey)?;
     open_agent(journey, "expired")?;
     send(journey, "Check the links.")?;
-    let asked = |drawn: &Drawn| {
-        drawn.says(SIGNED_OUT) && drawn.says(SIGN_IN) && drawn.says(RETRY) && composes(drawn)
-    };
+    let asked =
+        |drawn: &Drawn| drawn.says(SIGNED_OUT) && drawn.enabled("Sign In") && composes(drawn);
     journey.wait(asked, "the sign-in notice over the composer")?;
     let refused = journey.wait_chat("desk", "expired", |chat| phase(chat) == "IDLE", "refused")?;
     reflected_once(&refused, "Check the links.")?;

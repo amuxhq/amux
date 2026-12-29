@@ -28,17 +28,13 @@ pub use limits::{
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};
 
 /// The sandbox image this amux starts machines from, named by its digest so
-/// that it never changes. None until one is published.
-pub fn image() -> Option<&'static str> {
-    named(include_str!("../../../sandbox/image.txt"))
+/// that it never changes.
+pub fn image() -> &'static str {
+    include_str!("../../../sandbox/image.txt").trim()
 }
 
 /// What a Mac starts machines from: the disk and kernel made of that image for
 /// ARM, as a Mac can't make them itself.
-pub fn mac_image() -> Option<&'static str> {
-    named(include_str!("../../../sandbox/mac-image.txt"))
-}
-
-fn named(file: &str) -> Option<&str> {
-    Some(file.trim()).filter(|name| !name.is_empty())
+pub fn mac_image() -> &'static str {
+    include_str!("../../../sandbox/mac-image.txt").trim()
 }

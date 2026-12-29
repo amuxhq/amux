@@ -965,7 +965,7 @@ The allowed sets encode the layering above:
 | `preview` | `attachments`, `wire` | |
 | `core-ring` | `journal`, `os`, `wire` | a core's input ring, in segments named as the journal's are; `os` only for how long a step's thread ran, which it judges a step's budget by: its drivers hand it the durable write (`os::fs::write_durably`) its checkpoints are put in place with, since a core touches no drive; it also holds what more than one core names the same way (a host, a link, where a candidate address came from), so the link cores share them with the daemon's core without depending on it |
 | `interpret` | `acp-protocol`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `secret-core`, `wire` | the pure step, `secret-core` for what an agent asked its person to allow, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
-| `daemon-core` | at most `core-ring`, `journal`, `sandbox-core`, `store`, `wire`, `workspace-core` | holds the store, reads journals, records its inputs, and composes the workspace core |
+| `daemon-core` | at most `attachments`, `core-ring`, `journal`, `store`, `wire`, `workspace-core` | holds the store, reads journals, records its inputs, and composes the workspace core |
 | `relay-core` | at most `core-ring`, `wire` | names hosts and links and reports dumps as the daemon core does, through the ring's crate, which holds what the cores share, so a change to the daemon's core does not rebuild it |
 | `path-core` | at most `core-ring`, `wire` | names links and reports dumps the same way, and takes the forwarding refusal from the message types |
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
@@ -973,7 +973,7 @@ The allowed sets encode the layering above:
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
 | `terminal-core` | at most `ghostty-vt`, `wire` | the emulator is part of its state; it names no host or link and has no dump |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
-| `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
+| `sandbox-core` | nothing in the workspace | `node` asks it what a device does next for a sandbox, and the apps what a sandbox's trouble means |
 | `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own computer, which is asked as any paired device is |
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
 | `vmd` | `agent-dir`, `installer`, `os`, `release`, `tls`, `vm-core`, `vm-devices`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one, and `installer` for fetching the one a Mac's machines get |

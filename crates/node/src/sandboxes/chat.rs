@@ -90,7 +90,14 @@ impl ProfileRuntime {
             let Some(row) = row_of(id, &sandbox, Phase::Idle) else {
                 continue;
             };
-            let kept = pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(row))).await;
+            let kept = pairing::ask(
+                &*edge,
+                ClientRequest::AwaitChat {
+                    chat: Box::new(row),
+                    first: None,
+                },
+            )
+            .await;
             if let Err(error) = kept {
                 tracing::warn!(error = %error.message, sandbox = %id, "a sandbox's chat could not be listed");
             }
@@ -120,7 +127,9 @@ impl ProfileRuntime {
         let row = self.read_store(move |store| store.agent_by_id(&agent));
         let row = row.await.ok()?.ok()??;
         let host = HostId::from_slice(&row.agent.host).ok()?;
-        (row.complete_from_order.is_none() && self.sandboxes.get(host).is_some()).then_some(host)
+        // What a chat that is only waited for opens with is of no generation.
+        let unread = row.complete_from_order.is_none() || row.source_generation == 0;
+        (unread && self.sandboxes.get(host).is_some()).then_some(host)
     }
 }
 

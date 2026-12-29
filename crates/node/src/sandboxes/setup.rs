@@ -454,7 +454,7 @@ impl ProfileRuntime {
             work: Some(Work::MakeCopy(MakeCopyWork { script })),
             ..SandboxConfig::default()
         };
-        self.make_sandbox(HostId::from_bytes(id), sandbox, task)
+        self.make_sandbox(HostId::from_bytes(id), sandbox, task, None)
             .await
             .map(drop)
     }

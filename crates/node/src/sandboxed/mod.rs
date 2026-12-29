@@ -525,7 +525,14 @@ impl Sandboxed {
         if let Some(starter) = config.starter.as_ref().and_then(work::listed)
             && let Some(edge) = runtime.edge()
         {
-            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(starter))).await?;
+            pairing::ask(
+                &*edge,
+                ClientRequest::AwaitChat {
+                    chat: Box::new(starter),
+                    first: None,
+                },
+            )
+            .await?;
         }
         let (sandboxed, given) = (self.clone(), config.clone());
         blocking(move || {

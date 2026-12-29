@@ -2068,6 +2068,8 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     world.start("desk").await;
     let why = is_refused(&world).await;
     assert!(why.starts_with("memory can't be higher"), "{why}");
+    // What was asked of it is in its chat, though nothing of it runs.
+    world.until_says("desk", "Open the shop.").await;
     let refused = stopped(world.sandbox, wire::SandboxStop::Refused);
     assert_eq!(world.told(1).await.what, refused);
     let chat = desk.agent(&world.chat());
@@ -2077,6 +2079,14 @@ async fn a_size_its_provider_refuses_is_the_trouble_of_that_task_alone() {
     assert_eq!(folders.rules().created, []);
     chat.set_filing(wire::Filing::Open).await.unwrap();
     world.until_says("desk", OPENED).await;
+    let mut opened = world.observe("desk").await;
+    let is_whole = |events: &[wire::SessionEvent]| {
+        let texts = texts(events);
+        let asked = texts.iter().filter(|text| *text == "Open the shop.");
+        says(events, OPENED) && asked.count() == 1
+    };
+    let patience = world.ground.patience();
+    opened.observe_until(is_whole, patience).await.unwrap();
     let machine = world.machines().await.remove(0).name;
     assert_eq!(folders.rules().size(&machine), Some(usual));
 

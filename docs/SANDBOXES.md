@@ -36,7 +36,9 @@ that takes over, reads the same things and does the same next thing.
 
 **Making one.** The device that starts a task writes everything down before it
 asks for anything: the key it made for the sandbox and the task, in a private
-file; the chat, which opens at once; the entry, last. It then picks the
+file; the chat, which opens at once with the message it was started with, whoever
+started it; the entry, last. What the sandbox says of the chat, once it is there,
+replaces that. It then picks the
 machine's name, keeps it in the entry, and creates the machine by that name.
 An answer that is lost costs nothing, since asking again by the same name
 finds the machine. Until the sandbox has its work only that device creates or

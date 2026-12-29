@@ -219,7 +219,13 @@ pub enum ClientRequest {
     /// Lists a sandbox's chat as this device's person's other devices have
     /// it, until the sandbox is heard from: its own word replaces this one.
     /// Answered with nothing once it is kept.
-    AwaitChat(#[serde(with = "codec::boxed")] Box<wire::Agent>),
+    AwaitChat {
+        #[serde(with = "codec::boxed")]
+        chat: Box<wire::Agent>,
+        /// The message it opens with, for one that is new here.
+        #[serde(with = "codec::optional_boxed")]
+        first: Option<Box<wire::Item>>,
+    },
     /// Writes nothing more to the store, for a machine about to sleep;
     /// answered with nothing, or [`CallError::Busy`] with an agent at work.
     Rest,

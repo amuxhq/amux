@@ -2969,6 +2969,69 @@ fn a_paired_device_is_asked_about_before_it_is_given_anything() {
     assert_eq!((&set.host_id, set.yours), (&id, false));
 }
 
+/// A device without `gh` signs in to GitHub on a sandbox, which needs
+/// somewhere to start.
+#[test]
+fn a_sign_in_waits_for_somewhere_to_sign_in() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.said.sign_ins = vec![sign_in("claude", true)];
+        at.said.providers.clear();
+    });
+    desk.new_sandbox();
+    let github = |desk: &Desk| {
+        let need = desk.need("GitHub");
+        (need.line, need.button.expect("it can be pressed").act)
+    };
+    let stands = |desk: &mut Desk, trouble: Option<SandboxTrouble>| {
+        desk.says(|at| {
+            let boat = trouble.map(|trouble| wire::SandboxProviderStatus {
+                trouble: trouble as i32,
+                ..boat()
+            });
+            at.said.providers = boat.into_iter().collect();
+        });
+        github(desk)
+    };
+    for (trouble, line, why) in [
+        (
+            None,
+            "You can sign in once sandboxes have somewhere to run",
+            Why::NoProvider,
+        ),
+        (
+            Some(SandboxTrouble::DeviceGettingReady),
+            "You can sign in once sandboxes are ready",
+            Why::GettingReady,
+        ),
+        (
+            Some(SandboxTrouble::Plan),
+            "You can sign in once a sandbox can start again",
+            Why::ProviderInTrouble,
+        ),
+    ] {
+        let expected = (line.to_owned(), Offer::Disabled(why));
+        assert_eq!(stands(&mut desk, trouble), expected);
+    }
+    let (line, act) = stands(&mut desk, Some(SandboxTrouble::Busy));
+    assert_eq!(line, "To clone shop and push to it");
+    assert!(act.ready().is_some());
+
+    // Signed in to GitHub itself, the computer needs nowhere else.
+    desk.laptop.says_of_github(wire::GitHubOnHost {
+        installed: true,
+        signed_in: true,
+        ..Default::default()
+    });
+    desk.w.settle();
+    let (line, act) = stands(&mut desk, None);
+    assert_eq!(
+        line,
+        "To clone shop and push to it, with this Mac’s sign-in"
+    );
+    assert!(act.ready().is_some());
+}
+
 #[test]
 fn with_nothing_connected_the_page_says_what_a_sandbox_is() {
     let mut desk = desk_with(false, |at| at.on = true);
@@ -2981,7 +3044,14 @@ fn with_nothing_connected_the_page_says_what_a_sandbox_is() {
     let buttons = rows.map(|row| row.button.as_ref().map(|it| &*it.label));
     assert_eq!(buttons.collect::<Vec<_>>(), [Some("Connect"); 3]);
     let line = |at: usize| page.sign_ins[at].line.as_str();
-    assert_eq!([line(0), line(1), line(2)], ["Not signed in"; 3]);
+    assert_eq!(
+        [line(0), line(1), line(2)],
+        [
+            "Not signed in",
+            "Not signed in. Sign In shares this Mac’s own",
+            "Not signed in. You can sign in once sandboxes have somewhere to run",
+        ]
+    );
     assert!(
         desk.notices().is_empty(),
         "nothing is asked for before it is needed"

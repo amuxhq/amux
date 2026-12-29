@@ -32,6 +32,8 @@ enum GitHub {
     Silent,
     /// The hour's questions are spent.
     Spent,
+    /// The sign-in it comes with was revoked.
+    Revoked,
 }
 
 /// What was asked: the method and path, and the sign-in it came with.
@@ -122,8 +124,13 @@ async fn github(how: GitHub) -> (String, Asked) {
                 let (status, more, body) = match how {
                     GitHub::Silent => return std::future::pending().await,
                     GitHub::Spent => ("403 Forbidden", "x-ratelimit-remaining: 0\r\n", json!({})),
+                    GitHub::Revoked if token.as_deref() == Some("Bearer made-up") => {
+                        ("401 Unauthorized", "", json!({}))
+                    }
                     GitHub::Private if token.is_none() => ("404 Not Found", "", json!({})),
-                    GitHub::Open | GitHub::Private => ("200 OK", "", github_says(&line)),
+                    GitHub::Open | GitHub::Private | GitHub::Revoked => {
+                        ("200 OK", "", github_says(&line))
+                    }
                 };
                 let body = body.to_string();
                 let length = body.len();
@@ -258,7 +265,7 @@ async fn a_private_repository_is_read_with_the_sign_in_sandboxes_have() {
              and pull requests."
         )
     );
-    sign_in_to_github(&runtime);
+    sign_in_to_github(&runtime, "made-up");
     asked.lock().unwrap().clear();
     let said = all(&mut client, Of::Repository(SHOP.into())).await;
     let first = &said[0].pull_requests[0];
@@ -274,15 +281,43 @@ async fn a_private_repository_is_read_with_the_sign_in_sandboxes_have() {
     daemon.shutdown().await.unwrap();
 }
 
-fn sign_in_to_github(runtime: &Arc<ProfileRuntime>) {
+fn sign_in_to_github(runtime: &Arc<ProfileRuntime>, token: &str) {
     let sign_in = wire::SharedSignIn {
-        sign_in: Some(wire::shared_sign_in::SignIn::Token("made-up".into())),
+        sign_in: Some(wire::shared_sign_in::SignIn::Token(token.into())),
         ..Default::default()
     };
     let shared = runtime.shared();
     shared
         .set("sign-in/github", sign_in.encode_to_vec())
         .unwrap();
+}
+
+/// GitHub's token has no end of its own: that it was revoked is heard as it is
+/// used, and is of that token alone.
+#[tokio::test]
+async fn a_sign_in_github_refuses_is_signed_out() {
+    let (at, _) = github(GitHub::Revoked).await;
+    let install = Install::new();
+    let mut launch = quiet_launch();
+    launch.github_api = at;
+    let daemon = install.start("boot-1", launch).await;
+    let runtime = runtime(&daemon, &install);
+    let works = || {
+        runtime.shared().read(|list| {
+            let all = node::shared::sign_ins::sign_in_statuses(list, i64::MAX - 1);
+            all[0].works
+        })
+    };
+    let mut client = person(&runtime);
+    sign_in_to_github(&runtime, "made-up");
+    assert!(works());
+    all(&mut client, Of::Repository(SHOP.into())).await;
+    assert!(!works());
+    sign_in_to_github(&runtime, "another");
+    all(&mut client, Of::Repository(SHOP.into())).await;
+    assert!(works());
+    drop((client, runtime));
+    daemon.shutdown().await.unwrap();
 }
 
 /// A phone with no computer has no other way to name one.
@@ -312,7 +347,7 @@ async fn a_person_picks_from_the_repositories_their_sign_in_can_open() {
         all.collect()
     };
     assert_eq!(list("").await, (of(&[]), wire::GitHubTrouble::SignIn));
-    sign_in_to_github(&runtime);
+    sign_in_to_github(&runtime, "made-up");
     let shop = ("github.com/acme/shop", true);
     let last = of(&[shop, ("github.com/ada/notes", false)]);
     assert_eq!(list("").await, (last, wire::GitHubTrouble::Unspecified));

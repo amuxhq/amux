@@ -364,6 +364,17 @@ impl ProfileRuntime {
         providers
     }
 
+    /// The version of `program` this host last saw here.
+    fn version_of(&self, program: &str) -> String {
+        if program == GITHUB {
+            return self.github_said().unwrap_or_default().version;
+        }
+        let providers = self.offers().on_host(&self.launch());
+        let it = providers.into_iter().find(|it| it.provider == program);
+        let said = it.and_then(|it| it.descriptor);
+        said.unwrap_or_default().version
+    }
+
     /// Has `program` update itself. It goes on without the call.
     pub(crate) fn update_program(
         &self,
@@ -379,24 +390,28 @@ impl ProfileRuntime {
         }
         let (says, mut said) = mpsc::channel(16);
         let me = self.me();
+        let before = self.version_of(&program);
         tokio::spawn(async move {
             let updated = tokio::time::timeout(UPDATED_WITHIN, updates(command, &says)).await;
-            let updated = updated.unwrap_or_else(|_| Err("It took too long.".to_owned()));
+            let mut updated = updated.unwrap_or_else(|_| Err("It took too long.".to_owned()));
             if let Some(me) = me.upgrade() {
                 me.programs.updating.lock().unwrap().remove(&program);
-                if updated.is_ok() {
-                    // One that is no newer now has a channel or an installer
-                    // of its own: it is asked again tomorrow.
-                    if let Some(newest) = me.programs.newest.lock().unwrap().get_mut(&program) {
-                        newest.0 = None;
-                    }
+                if let Ok(last) = &updated {
                     me.look_at(&program, 0).await;
+                    // One held back by its channel or its installer ends well
+                    // all the same.
+                    if me.version_of(&program) == before {
+                        updated = Err(last.clone());
+                    }
                     me.tell_own_host();
                 }
             }
             let state = match updated {
-                Ok(()) => Update::Done(true),
-                Err(why) => Update::Failed(why),
+                Ok(_) => Update::Done(true),
+                Err(last) if last.is_empty() => {
+                    Update::Failed("It ended without updating.".to_owned())
+                }
+                Err(last) => Update::Failed(last),
             };
             let _ = says.send(state).await;
         });
@@ -508,7 +523,7 @@ fn update(program: &str, tool: &Tool) -> Option<Command> {
 
 /// Runs an update to its end, each line it writes on `says`; why it failed,
 /// in its last words.
-async fn updates(mut command: Command, says: &mpsc::Sender<Update>) -> Result<(), String> {
+async fn updates(mut command: Command, says: &mpsc::Sender<Update>) -> Result<String, String> {
     command
         .env("NO_COLOR", "1")
         .stdout(Stdio::piped())
@@ -544,8 +559,7 @@ async fn updates(mut command: Command, says: &mpsc::Sender<Update>) -> Result<()
     }
     let ended = child.wait().await.map_err(|error| error.to_string())?;
     match ended.success() {
-        true => Ok(()),
-        false if last.is_empty() => Err("It ended without updating.".to_owned()),
+        true => Ok(last),
         false => Err(last),
     }
 }

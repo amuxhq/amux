@@ -129,6 +129,7 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NotPushed => "The branch isn’t pushed yet",
         Why::StillLooking => "Still looking for the files to copy",
         Why::ProviderInTrouble => "Something has to be mended first",
+        Why::GettingReady => "Sandboxes aren’t ready yet",
         Why::NoPreview => "No device shows its pages",
     }
 }

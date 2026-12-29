@@ -10,8 +10,8 @@ use node::{Daemon, HostId, Launch, ProfileRuntime};
 use prost::Message as _;
 use provider_fakes::dispatch::{self, Plan};
 use provider_fakes::sign_in::{
-    ANTIGRAVITY_PASS, DEVICE_CODE, GROK_PASS, NEXT_VERSION, PASTED_CODE, Vendor, claude_token,
-    codex_pass, codex_pass_of,
+    ANTIGRAVITY_PASS, DEVICE_CODE, GROK_PASS, NEW_GITHUB_TOKEN, NEXT_VERSION, NO_NEWER,
+    PASTED_CODE, Vendor, claude_token, codex_pass, codex_pass_of,
 };
 use support::synthetic::quiet_launch;
 use support::*;
@@ -209,6 +209,17 @@ async fn a_computer_signs_its_programs_in_for_sandboxes() {
     assert_eq!(codex.renewed_by_host_id, mac.runtime.host().as_bytes());
     assert_eq!(mac.vendor.renewals(), 0);
 
+    // Whoever signs in to GitHub again is after another than this computer's.
+    assert_eq!(mac.kept("github").unwrap().account.as_deref(), Some("ada"));
+    let (_steps, mut cards) = begins(&mut service, "github", for_all, false).await;
+    assert!(matches!(card(&mut cards).await, State::Page(page) if page.code == DEVICE_CODE));
+    mac.vendor.approve();
+    assert_eq!(card(&mut cards).await, State::Done(true));
+    let kept = mac.kept("github").unwrap();
+    assert_eq!(kept.sign_in, Some(SignIn::Token(NEW_GITHUB_TOKEN.into())));
+    assert_eq!(kept.account.as_deref(), Some("ada"));
+    assert_eq!(mac.vendor.held_here("gh").as_deref(), Some("gho_held"));
+
     // These two get one of their own, and this computer's is left alone.
     let (steps, mut cards) = begins(&mut service, "antigravity", for_all, false).await;
     assert!(matches!(card(&mut cards).await, State::Page(page) if page.wants_answer));
@@ -341,17 +352,28 @@ async fn a_newer_version_is_said_and_a_program_updates_itself() {
         it.is_some_and(|it| it.newest_version == NEXT_VERSION)
     };
     atlas.entry(|entry| newer(entry, "codex")).await;
-    let update = UpdateProgramRequest {
-        program: "codex".into(),
+    let mut updates = async || {
+        let program = "codex".to_owned();
+        let update = UpdateProgramRequest { program };
+        let mut said = service.update_program(update).await.unwrap().into_inner();
+        let mut all = Vec::new();
+        while let Some(step) = said.message().await.unwrap() {
+            all.push(step.state.unwrap());
+            assert!(all.len() < 5, "{all:?}");
+        }
+        all
     };
-    let mut said = service.update_program(update).await.unwrap().into_inner();
-    let mut all = Vec::new();
-    while let Some(step) = said.message().await.unwrap() {
-        all.push(step.state.unwrap());
-        assert!(all.len() < 5, "{all:?}");
-    }
+    // One that ends well and leaves the program as it was did not update it.
+    atlas.vendor.holds_updates_back(true);
+    let no_newer = NO_NEWER.to_owned();
     assert_eq!(
-        all,
+        updates().await,
+        [Update::Said(no_newer.clone()), Update::Failed(no_newer)]
+    );
+    atlas.entry(|entry| newer(entry, "codex")).await;
+    atlas.vendor.holds_updates_back(false);
+    assert_eq!(
+        updates().await,
         [
             Update::Said(format!("Fetching {NEXT_VERSION}")),
             Update::Done(true)

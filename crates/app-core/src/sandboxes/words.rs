@@ -11,6 +11,7 @@ use wire::{Platform, SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
 use super::text::SharedText;
+use crate::Why;
 
 impl ProviderKind {
     pub(crate) fn of(kind: wire::SandboxProviderKind) -> Option<Self> {
@@ -656,21 +657,43 @@ pub(super) fn from_when(at_ms: i64, now: &jiff::Zoned) -> String {
     at.strftime(&format!("%H:%M{day}")).to_string()
 }
 
+/// The days until something is, at the latest.
+fn days_to(at_ms: i64, now_ms: i64) -> i64 {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    (at_ms - now_ms + DAY - 1).div_euclid(DAY)
+}
+
+fn in_days(days: i64) -> String {
+    match days {
+        ..1 => "today".to_owned(),
+        1 => "in 1 day".to_owned(),
+        days => format!("in {days} days"),
+    }
+}
+
 /// When a settled sandbox goes by itself.
 pub(super) fn goes_in(at_ms: i64, now: &jiff::Zoned) -> String {
-    const DAY: i64 = 24 * 60 * 60 * 1000;
-    let left = at_ms - now.timestamp().as_millisecond();
-    // By then at the latest.
-    match (left + DAY - 1).div_euclid(DAY) {
-        ..1 => "goes today".to_owned(),
-        days => format!(
-            "goes in {}",
-            if days == 1 {
-                "1 day".to_owned()
-            } else {
-                format!("{days} days")
-            }
-        ),
+    let now = now.timestamp().as_millisecond();
+    format!("goes {}", in_days(days_to(at_ms, now)))
+}
+
+/// Whose a sign-in that works is, and what becomes of it. One that ends in a
+/// year needs nobody's thought yet.
+pub(super) fn signed_in(
+    at: &wire::ProgramSignInStatus,
+    renewed_by: Option<&str>,
+    now_ms: i64,
+) -> String {
+    let who = match at.account.as_deref().unwrap_or_default() {
+        "" => SIGNED_IN.to_owned(),
+        account if at.program == GITHUB => format!("{SIGNED_IN} as {account}"),
+        account => format!("{SIGNED_IN} · {account}"),
+    };
+    let ends = at.ends_at_ms.map(|ends| days_to(ends, now_ms));
+    match (renewed_by, ends) {
+        (Some(device), _) => format!("{who}, renewed by {device}"),
+        (None, Some(days @ ..=31)) => format!("{who}, ends {}", in_days(days)),
+        (None, _) => who,
     }
 }
 
@@ -712,14 +735,39 @@ pub(crate) fn first_sandbox(repository: Option<&str>, ready: bool) -> String {
 }
 
 pub(crate) const A_SIGN_IN_OF_THEIR_OWN: &str = "Sandboxes get a sign-in of their own";
+
+/// The same where they get the one a computer has already.
+pub(crate) fn have_the_one_of(this: wire::ThisComputer) -> String {
+    format!("Sandboxes get {}’s sign-in", this.within)
+}
+
+/// What Sign In does then.
+pub(super) fn shares_the_one_of(this: wire::ThisComputer) -> String {
+    format!("Sign In shares {}’s own", this.within)
+}
+
+/// When a person can sign in on a sandbox, after why they can't now.
+pub(crate) fn sign_in_waits(why: &Why) -> &'static str {
+    match why {
+        Why::NoProvider => "You can sign in once sandboxes have somewhere to run",
+        Why::GettingReady => "You can sign in once sandboxes are ready",
+        _ => "You can sign in once a sandbox can start again",
+    }
+}
+
 pub(crate) const SIGNED_IN: &str = "Signed in";
 pub(crate) const SIGNED_OUT: &str = "Signed out";
 pub(crate) const REACHES_ALL: &str = "Signed in. Reaches all your repositories";
 pub(crate) const AGENTS_READ_THEM: &str = "Agents will be able to read them";
 pub(crate) const NONE_PICKED: &str = "None picked";
 
-pub(crate) fn to_clone(repository: &str) -> String {
-    format!("To clone {repository} and push to it")
+/// `with`: this computer, whose own sign-in it is to be.
+pub(crate) fn to_clone(repository: &str, with: Option<wire::ThisComputer>) -> String {
+    let with = with.map(|this| format!(", with {}’s sign-in", this.within));
+    format!(
+        "To clone {repository} and push to it{}",
+        with.unwrap_or_default()
+    )
 }
 
 pub(super) fn has_no_env(repository: &str) -> String {
@@ -1123,6 +1171,41 @@ mod tests {
             (ProviderKind::Device, long("boat_")),
         ] {
             assert!(!kind.is_key(&text), "{kind:?} took {text:?}");
+        }
+    }
+
+    /// One that nobody renews says when it ends once that is near.
+    #[test]
+    fn a_sign_in_says_whose_it_is_and_what_becomes_of_it() {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        let (ada, atlas) = (Some("ada@example.com"), Some("atlas"));
+        for (program, account, ends_in, renewed_by, expected) in [
+            ("claude", None, Some(365), None, "Signed in"),
+            ("github", Some("ada"), None, None, "Signed in as ada"),
+            (
+                "codex",
+                ada,
+                Some(9),
+                atlas,
+                "Signed in · ada@example.com, renewed by atlas",
+            ),
+            (
+                "codex",
+                ada,
+                Some(9),
+                None,
+                "Signed in · ada@example.com, ends in 9 days",
+            ),
+            ("codex", None, Some(1), None, "Signed in, ends in 1 day"),
+        ] {
+            let at = wire::ProgramSignInStatus {
+                program: program.to_owned(),
+                account: account.map(str::to_owned),
+                ends_at_ms: ends_in.map(|days| 1_000 + days * DAY),
+                works: true,
+                ..Default::default()
+            };
+            assert_eq!(signed_in(&at, renewed_by, 1_000), expected);
         }
     }
 

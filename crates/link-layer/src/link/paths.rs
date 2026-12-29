@@ -463,7 +463,12 @@ impl PathDriver {
                             .socket
                             .carrying(peer)
                             .is_some_and(|path| paths.iter().any(|p| same_path(*p, path)));
-                        if !machine.links.is_empty() && !kept && !paths.is_empty() {
+                        // A link that ended with the forwarder carrying it
+                        // has yet to say so. The peer may have just moved
+                        // its end to a path of its own, and would hold the
+                        // link until it timed out.
+                        let has_packets = !machine.links.is_empty() || self.socket.is_cut_off(peer);
+                        if has_packets && !kept && !paths.is_empty() {
                             self.socket.send_on_all(peer, paths, false);
                         }
                     }
@@ -1174,6 +1179,31 @@ mod tests {
             paths.socket.carrying(linked.desk),
             None,
             "the socket sends nothing more on the punched path"
+        );
+    }
+
+    /// The daemon that carried a link stops just after the laptop moved its
+    /// end to a path of its own. The desk ends the link, with nothing left
+    /// to carry it, and the laptop hears so rather than wait for it to time
+    /// out.
+    #[tokio::test]
+    async fn path_a_link_that_ends_with_its_forwarder_says_so_on_every_other() {
+        let linked = linked(true).await;
+        let desk = &linked.desk_paths.socket;
+        let forwarder = LinkId(80);
+        let via = desk.stand_in_at("127.0.0.1:9".parse().unwrap());
+        desk.add_forwarding(forwarder, via, PathKind::ViaDaemon);
+        desk.set_carrying(linked.laptop, Path::Forwarded(forwarder));
+
+        desk.remove_forwarding(forwarder);
+        linked.desk_paths.link_down(LINK);
+        linked.server.close(7u8.into(), b"gone");
+        let heard = tokio::time::timeout(Duration::from_secs(10), linked.client.closed());
+        let heard = heard.await.expect("the laptop hears of it");
+        assert!(
+            matches!(&heard, quinn::ConnectionError::ApplicationClosed(close)
+                if close.error_code == 7u8.into()),
+            "{heard:?}"
         );
     }
 

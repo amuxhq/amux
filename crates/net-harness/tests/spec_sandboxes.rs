@@ -10,7 +10,6 @@ use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use node::held_here::{Account, Paths};
-use node::link_log::{LinkTransition, PathKind};
 use node::shared::sandboxes::{Sandbox, SetUpAt, sandbox};
 use node::{Push, PushCloud, PushFuture, PushSender, Pushed};
 use prost::Message as _;
@@ -1116,17 +1115,13 @@ async fn a_sandbox_on_ones_own_computer_uses_the_relay_once_the_account_pays() {
     // It sleeps soon after its turn, and nothing could wake it then for a
     // phone that had not come back to it.
     let back = world.until("the phone to reach it without the computer", || async {
-        let log = world.net.link_log(PHONE).unwrap();
-        let its: Vec<_> = log
-            .iter()
-            .filter(|line| line.peer == world.sandbox)
-            .collect();
-        // The link it had ends with the computer, whatever carried it last.
-        let is = its
-            .iter()
-            .any(|line| line.event == LinkTransition::Up && line.path != PathKind::ViaDaemon)
-            && its.last().unwrap().event != LinkTransition::Down;
-        is.then_some(()).ok_or(format!("{:?}", its.last()))
+        let phone = world.net.edge(PHONE).unwrap();
+        let mut its = phone
+            .peer(world.sandbox)
+            .await
+            .map_err(|error| error.to_string())?;
+        let answered = its.peer.follow_agents(wire::FollowAgentsRequest {}).await;
+        answered.map_err(|status| status.to_string())
     });
     back.await.unwrap();
     world.net.open_gate("go").unwrap();

@@ -525,8 +525,8 @@ impl Flight {
 /// left to say, so a burst of them leaves nothing behind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Expiry {
-    /// Kept until it is forgotten: a host this host named, routed or
-    /// dialled, or a sender on a byte stream, which goes with the stream.
+    /// Kept until it is forgotten: a host this host named, routed, dialled
+    /// or holds a link to, or a sender on a byte stream, which goes with the stream.
     Kept,
     /// Let go after [`UNCLAIMED_PEER_TIMEOUT_MS`] without a packet: an
     /// address dialled before the handshake says who answers there, a host
@@ -963,6 +963,15 @@ impl<K: Forwarding> Peers<K> {
         }
     }
 
+    /// Whether `host`'s last link went and nothing carries it: it went with
+    /// the forwarder its packets went through.
+    pub fn is_cut_off(&self, host: impl Into<HostKey>) -> bool {
+        let host: HostKey = host.into();
+        self.peers
+            .get(&Peer::Host(host))
+            .is_some_and(|held| held.released && held.route == Route::Unset)
+    }
+
     /// `host`'s last link to this relay went: it is let go, with every
     /// stand-in it was known by and its addresses, once it has been silent
     /// for [`UNCLAIMED_PEER_TIMEOUT_MS`]. Until then a link from it finds
@@ -976,8 +985,7 @@ impl<K: Forwarding> Peers<K> {
         }
     }
 
-    /// `host` holds a link to this relay again: it is kept until it is let
-    /// go.
+    /// `host` holds a link to this host: it is kept until it is let go.
     pub fn keep(&mut self, host: impl Into<HostKey>) {
         let host: HostKey = host.into();
         if let Some(held) = self.peers.get_mut(&Peer::Host(host)) {
@@ -1144,21 +1152,30 @@ impl<K: Forwarding> Peers<K> {
     /// A link to `host` came up on its connection at `stand_in`: whether
     /// that connection is what carries the host here; the caller then
     /// trusts its route again, under whatever orders that against the
-    /// host's other links going (see [`Peers::reclaim`]). A link this host dialled by address (a pairing's, a
-    /// discovered host's or a remembered address's) or on a byte stream is still at the
-    /// stand-in of whoever answered there: the handshake proved that is
+    /// host's other links going (see [`Peers::reclaim`]). The host is kept
+    /// from then on, one that dialled through a forwarder too: the link has
+    /// more to say once that forwarder is gone.
+    ///
+    /// A link this host dialled by address (a pairing's, a discovered
+    /// host's or a remembered address's) or on a byte stream is still at
+    /// the stand-in of whoever answered there: the handshake proved that is
     /// `host`, so the stand-in becomes its, and quinn keeps the address it
     /// dialled. A host carried some other way than this connection is not.
     pub fn linked(&mut self, host: impl Into<HostKey>, stand_in: SocketAddr, now_ms: u64) -> bool {
         let host: HostKey = host.into();
-        let named = self.by_stand_in.get(&stand_in).copied();
-        named == Some(Peer::Host(host))
-            || (!matches!(named, Some(Peer::Host(_)))
-                && matches!(
+        match self.by_stand_in.get(&stand_in).copied() {
+            Some(Peer::Host(named)) if named == host => {
+                self.keep(host);
+                true
+            }
+            Some(Peer::Host(_)) => false,
+            _ => {
+                matches!(
                     self.path_of(stand_in),
                     Some(Path::Direct(_) | Path::Framed(_))
-                )
-                && self.name(stand_in, host, now_ms))
+                ) && self.name(stand_in, host, now_ms)
+            }
+        }
     }
 
     /// Registers a byte-stream path; its packets arrive as

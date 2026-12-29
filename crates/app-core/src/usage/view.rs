@@ -1,7 +1,7 @@
 use wire::ByteKey;
 
 use super::activity::Activity;
-use super::{ResetOf, Usage, UsageAct, UsageList, here};
+use super::{ResetOf, SandboxCharges, Usage, UsageAct, UsageList, here};
 use crate::kit::{Memo, ProfileId, Shared, Told};
 use crate::{
     Act, ActivityBar, ActivityRange, ActivitySummary, AgentUse, ModelUse, Offer, ProviderPart,
@@ -16,6 +16,9 @@ pub struct UsagePage {
     pub accounts: Vec<AccountLine>,
     /// The one nearest its limit, by its place in `accounts`.
     pub nearest: Option<u32>,
+    /// What the companies the person's sandboxes run at charge; absent with none
+    /// connected.
+    pub sandboxes: Option<SandboxCharges>,
     /// The account whose own page is up.
     pub open: Option<AccountPage>,
     pub ranges: Vec<RangeLine>,
@@ -124,6 +127,23 @@ pub struct ActivityPage {
     pub devices: u32,
     /// Those of them this leaves out, by name.
     pub missing: Vec<String>,
+    /// It counts what sandboxes used, or would.
+    pub sandboxes: bool,
+}
+
+impl ActivityPage {
+    /// Whose work this is, where every device answered: "3 devices and their
+    /// sandboxes". Nothing for somebody without sandboxes.
+    pub fn whose(&self) -> Option<String> {
+        if !self.sandboxes || !self.missing.is_empty() {
+            return None;
+        }
+        Some(match self.devices {
+            0 => "Your sandboxes".to_owned(),
+            1 => "1 device and its sandboxes".to_owned(),
+            devices => format!("{devices} devices and their sandboxes"),
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,6 +194,7 @@ impl Usage {
                     open: of(UsageAct::OpenAccount(account.key.clone())),
                 })
                 .collect(),
+            sandboxes: self.charges(profile, told),
             nearest: left.as_ref().and_then(|left| left.nearest),
             open: (self.open.as_deref().and_then(find)).map(|account| AccountPage {
                 account: account.clone(),
@@ -253,12 +274,12 @@ impl Usage {
                     repositories,
                     agents,
                 } = summary;
-                let summed = if answered.answers.is_empty() {
-                    Summed::Unanswered
-                } else if agents.is_empty() {
-                    Summed::Nothing
-                } else {
+                let summed = if !agents.is_empty() {
                     Summed::Some
+                } else if all.missing.len() == all.devices as usize {
+                    Summed::Unanswered
+                } else {
+                    Summed::Nothing
                 };
                 let agents = agents.into_iter().map(|used| AgentLine {
                     open: match fleet.agent(&used.agent) {
@@ -281,6 +302,7 @@ impl Usage {
                     agents: agents.collect(),
                     devices: all.devices,
                     missing: all.missing.clone(),
+                    sandboxes: all.sandboxes,
                 })
             };
             let open = self.open.as_ref().map(|key| {

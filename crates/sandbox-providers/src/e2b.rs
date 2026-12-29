@@ -7,9 +7,10 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::{Client, Method, RequestBuilder};
+use sandbox_core::device::Ms;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    NAME_PREFIX, Power, ProviderError, RunOutput, SavedCopy, Size,
+    NAME_PREFIX, Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -57,6 +58,16 @@ const KNOWN_FOR: Duration = Duration::from_secs(10 * 60);
 /// none.
 const RESOLVES: &str = "systemctl disable -q systemd-resolved; \
      rm -f /etc/resolv.conf && echo 'nameserver 8.8.8.8' > /etc/resolv.conf";
+
+/// E2B's prices in dollars on 29 December 2026, from
+/// <https://docs.e2b.dev/faq/calculate-sandbox-price>: an hour of a CPU and of
+/// a GiB of memory, for as long as a sandbox runs, used or not.
+const CPU_HOUR: f64 = 0.0504;
+const MEMORY_HOUR: f64 = 0.0162;
+/// What says how long a sandbox had run.
+const ENDS: [&str; 2] = ["sandbox.lifecycle.paused", "sandbox.lifecycle.killed"];
+/// The most events on a page.
+const EVENTS: usize = 100;
 
 const fn size(cpus: u32, memory_gb: u32) -> Size {
     Size { cpus, memory_gb }
@@ -127,6 +138,47 @@ impl E2b {
             }
         }
         Err(ProviderError::busy("its list does not end"))
+    }
+
+    /// Each stretch one of amux's sandboxes ran for that ended after `from`.
+    async fn ended(&self, from: Ms) -> Result<Vec<Ran>, ProviderError> {
+        let mut ended = Vec::new();
+        for page in 0..MOST_PAGES {
+            let asked = self
+                .ask(Method::GET, &["events", "sandboxes"])
+                .query(&ENDS.map(|end| ("types", end)))
+                .query(&[("limit", EVENTS), ("offset", page * EVENTS)])
+                .query(&[("orderAsc", false)]);
+            let events: Vec<Event> = http::answer(WHO, asked).await.map_err(error)?;
+            // The newest come first.
+            let is_last = events.len() < EVENTS
+                || events.last().and_then(Event::at).is_none_or(|at| at < from);
+            ended.extend(events.into_iter().filter_map(Event::ran));
+            if is_last {
+                return Ok(ended);
+            }
+        }
+        Err(ProviderError::busy("its list does not end"))
+    }
+
+    /// Those that run now, of which no event says so far how long they have.
+    async fn running(&self) -> Result<Vec<Ran>, ProviderError> {
+        let known = format!("{OURS}=1");
+        let query = [("metadata", &*known), ("state", "running")];
+        let running: Vec<Sandbox> = self.all(&["v2", "sandboxes"], &query).await?;
+        let now = jiff::Timestamp::now().as_millisecond().unsigned_abs();
+        Ok(running
+            .into_iter()
+            .filter_map(|it| {
+                let from = ms(it.started_at.as_deref())?;
+                Some(Ran {
+                    from,
+                    until: now.max(from),
+                    cpus: it.cpu_count?,
+                    memory_mb: it.memory_mb?,
+                })
+            })
+            .collect())
     }
 
     async fn named(&self, name: &MachineName) -> Result<Option<Machine>, ProviderError> {
@@ -267,6 +319,10 @@ struct Sandbox {
     started_at: Option<String>,
     #[serde(default)]
     envd_access_token: Option<String>,
+    #[serde(default)]
+    cpu_count: Option<f64>,
+    #[serde(default, rename = "memoryMB")]
+    memory_mb: Option<f64>,
 }
 
 impl Sandbox {
@@ -286,6 +342,67 @@ impl Sandbox {
             asleep_since: None,
             ran_out: false,
             said: self.state,
+        })
+    }
+}
+
+/// A stretch a sandbox ran for, and what it had.
+struct Ran {
+    from: Ms,
+    until: Ms,
+    cpus: f64,
+    memory_mb: f64,
+}
+
+impl Ran {
+    /// What the part of it after `since` costs.
+    fn dollars(&self, since: Ms) -> f64 {
+        let hours = self.until.saturating_sub(self.from.max(since)) as f64 / 3_600_000.0;
+        hours * (self.cpus * CPU_HOUR + self.memory_mb / 1_024.0 * MEMORY_HOUR)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Event {
+    timestamp: String,
+    #[serde(default)]
+    event_data: Option<EventData>,
+}
+
+#[derive(Deserialize)]
+struct EventData {
+    #[serde(default)]
+    execution: Option<Execution>,
+    #[serde(default)]
+    sandbox_metadata: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Execution {
+    started_at: String,
+    /// In ms.
+    execution_time: u64,
+    vcpu_count: f64,
+    memory_mb: f64,
+}
+
+impl Event {
+    fn at(&self) -> Option<Ms> {
+        ms(Some(&self.timestamp))
+    }
+
+    /// None for one amux did not make.
+    fn ran(self) -> Option<Ran> {
+        let said = self.event_data?;
+        said.sandbox_metadata.get(OURS)?;
+        let ran = said.execution?;
+        let from = ms(Some(&ran.started_at))?;
+        Some(Ran {
+            from,
+            until: from + ran.execution_time,
+            cpus: ran.vcpu_count,
+            memory_mb: ran.memory_mb,
         })
     }
 }
@@ -404,6 +521,22 @@ impl SandboxProvider for E2b {
         Ok(Account {
             label: template.team,
         })
+    }
+
+    /// E2B keeps a week of what happened, so a month is not to be had.
+    async fn usage(&self, since: Since) -> Result<Usage, ProviderError> {
+        let mut ran = self.ended(since.week).await?;
+        ran.extend(self.running().await?);
+        let spent = |from| http::micros(ran.iter().map(|ran| ran.dollars(from)).sum());
+        Ok(Usage {
+            spent: [Some(spent(since.today)), Some(spent(since.week)), None],
+            is_reckoned: true,
+            ..Usage::default()
+        })
+    }
+
+    fn billing_page(&self, _: &str) -> Option<String> {
+        Some("https://console.e2b.dev/?tab=billing".into())
     }
 
     async fn list(&self) -> Result<Listing, ProviderError> {

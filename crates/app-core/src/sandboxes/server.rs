@@ -10,11 +10,11 @@ use wire::{
 
 use super::view::{Amount, SheetField};
 use super::{
-    Known, ProviderKind, ProviderOffer, ProviderRow, SandboxButton, SandboxSheet, Sandboxes,
-    SandboxesAct, SizeChoice,
+    Known, ProviderKind, ProviderOffer, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct,
+    SizeChoice,
 };
 use crate::kit::{Cx, Edit, Field, Outcome, ProfileId, Told};
-use crate::{Offer, Why};
+use crate::{Button, Offer, Why};
 
 const MEMORY_GB: [u32; 17] = [
     2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512,
@@ -77,11 +77,11 @@ pub(crate) fn may_yet_say(profile: &ProfileId, host: &[u8], told: &Told) -> bool
 }
 
 /// Turns them on there, where that can be done and nobody has.
-pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<SandboxButton> {
+pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option<Button> {
     let known = Known::of(profile, told)?;
     let host = known.fleet?.host(host)?;
     let can = matches!(said(host)?.standing, Some(Standing::Offered(_)));
-    can.then(|| SandboxButton {
+    can.then(|| Button {
         label: "Set Up".to_owned(),
         act: super::ready(
             profile,
@@ -330,10 +330,10 @@ impl Sandboxes {
         host: &HostEntry,
         label: &str,
         act: SandboxesAct,
-    ) -> SandboxButton {
+    ) -> Button {
         match host.reachable() {
             true => self.button(profile, label, act),
-            false => SandboxButton {
+            false => Button {
                 label: label.to_owned(),
                 act: Offer::Disabled(Why::OutOfReach),
             },
@@ -537,7 +537,7 @@ impl Sandboxes {
             () => None,
         };
         sheet.buttons.push(match why {
-            Some(why) => SandboxButton {
+            Some(why) => Button {
                 label: label.to_owned(),
                 act: Offer::Disabled(why),
             },

@@ -25,7 +25,7 @@ mod hidden;
 mod uses;
 mod website;
 
-pub use command::command;
+pub use command::{command, may_name};
 pub use hidden::{Hidden, Hiding, Key};
 pub use uses::{
     Asked, Call, Calls, Do, Given, MOST_WAITING, Need, NotAllowed, RequestId, Uses, Which,

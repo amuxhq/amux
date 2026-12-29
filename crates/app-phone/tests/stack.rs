@@ -1,11 +1,13 @@
 //! Pages, tabs, sheets and Back.
 
-use app_core::accounts::SignInOfferView;
+use app_core::accounts::{AccountsAct, SignInOfferView};
 use app_core::card::{AgentSetting, CardAct};
 use app_core::fleet::{AgentQuestion, FleetAct};
-use app_core::kit::Offer;
+use app_core::kit::{Kind, Offer};
 use app_core::{Act, FieldId, Gone, Tool};
 use app_phone::{PhoneIntent, PhonePage, SheetKind, Tab};
+use app_world::Machine;
+use wire::ByteKey;
 
 use crate::support::{Pocket, on_each_phone};
 
@@ -329,7 +331,7 @@ fn switching_account_takes_every_page_of_the_old_one_and_keeps_settings() {
         p.w.settle();
         p.open(&agent);
         p.go(PhoneIntent::Open(PhonePage::Settings));
-        let switch = app_core::accounts::AccountsAct::Switch(wire::ByteKey(work.profile()));
+        let switch = AccountsAct::Switch(ByteKey(work.profile()));
         p.go(Act::Accounts(switch));
         assert!(
             p.app.screen().pages.settings.is_some(),
@@ -342,6 +344,26 @@ fn switching_account_takes_every_page_of_the_old_one_and_keeps_settings() {
         p.back();
         assert_eq!(p.stack(), []);
         assert!(p.app.screen().chats.is_empty());
+    });
+}
+
+#[test]
+fn going_back_before_the_other_account_has_answered_shows_the_first() {
+    on_each_phone(|mut p| {
+        p.agent("fix-login");
+        let work = p.phone.add_profile("work");
+        work.agent("plan-sprint");
+        p.w.settle();
+        let held = p.w.hold_reply(&p.app, Kind::Inventory, work);
+        let switch = |to: &Machine| Act::Accounts(AccountsAct::Switch(ByteKey(to.profile())));
+        p.go(switch(&work));
+        assert!(p.app.screen().agents.is_empty());
+        p.go(switch(&p.phone));
+        p.w.release(held);
+        p.w.settle();
+        let agents = p.app.screen().agents.iter();
+        let names: Vec<_> = agents.map(|row| row.row.card.name.as_str()).collect();
+        assert_eq!(names, ["fix-login"]);
     });
 }
 

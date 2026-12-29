@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
+use app_core::Act;
 use app_core::kit::{HostNews, Input, KeysTarget, Seed, Zone};
 use app_core::reports::ReportsAct;
-use app_core::{Act, ByteKey};
 use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, WindowAct};
 use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
@@ -431,7 +431,7 @@ struct Told {
     locked: bool,
     zone: Option<Zone>,
     touched: Option<Time>,
-    /// The notices put up, by their asks' tokens.
+    /// The notices put up.
     notices: Vec<DeskNotice>,
 }
 
@@ -617,24 +617,23 @@ impl Running {
         }
     }
 
-    /// The system's notices of devices asking to pair: exactly those the core
-    /// lists. A notice takes no answer of its own, since pairing takes looking
-    /// at the number on the other device: clicking it opens the ask.
+    /// The system's notices: exactly those the core lists. A notice takes no
+    /// answer of its own, since pairing takes looking at the number on the
+    /// other device, and a key at what it is for: clicking it opens the
+    /// question.
     fn follow_notices(&self, desk: &Desk) {
         let Some(notices) = &self.notices else {
             return;
         };
         let wanted = self.core.borrow().screen.frame.notices.clone();
         let mut told = self.told.borrow_mut();
-        let id = |notice: &DeskNotice| hex(&notice.ask.token);
-        let is_in = |all: &[DeskNotice], one: &DeskNotice| {
-            all.iter().any(|it| it.ask.token == one.ask.token)
-        };
+        let id = |notice: &DeskNotice| hex(notice.id());
+        let is_in = |all: &[DeskNotice], one: &DeskNotice| all.iter().any(|it| it.id() == one.id());
         for over in told.notices.iter().filter(|one| !is_in(&wanted, one)) {
             notices.take_back(&id(over));
         }
         for new in wanted.iter().filter(|one| !is_in(&told.notices, one)) {
-            let (heading, line) = desk_ui::words::asks_to_pair(&new.ask);
+            let (heading, line) = desk_ui::words::noticed(&new.of);
             notices.post(&id(new), &heading, &line);
         }
         told.notices = wanted;
@@ -656,8 +655,8 @@ fn turns<M: App>(app: M) -> Rc<Turns<M>> {
     Rc::new(turns)
 }
 
-fn hex(key: &ByteKey) -> String {
-    key.0.iter().map(|byte| format!("{byte:02x}")).collect()
+fn hex(key: &[u8]) -> String {
+    key.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The size of the main window while setting up.

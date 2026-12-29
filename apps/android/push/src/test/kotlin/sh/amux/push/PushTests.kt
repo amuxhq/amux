@@ -102,6 +102,7 @@ class SealedPushTests {
             "a terminal's command failed" to "cargo test --workspace failed · exit 101 · 3m 12s",
             "a terminal's command finished" to "npm run build finished · 45s",
             "an agent proposes a setup" to "Wants to set up sandboxes for shop",
+            "an agent asks for a key nobody saved" to "Needs a Hetzner key",
             "an agent asks to read with a key" to "Wants to use your Hetzner key",
             "an agent asks to change something with a key" to "Wants to change something at api.hetzner.cloud",
             "an agent asks to run a command with a key" to "Wants to run fly deploy --app shop with your Fly token",

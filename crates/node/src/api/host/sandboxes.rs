@@ -13,16 +13,7 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
-    AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse,
-    ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest,
-    DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse,
-    DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode,
-    FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest,
-    ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse,
-    ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest,
-    PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse, ReadSharedFileRequest,
-    ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
-    SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
+    AnswerSetUpRequest, AnswerSetUpResponse, BuildCleanCopyRequest, BuildCleanCopyResponse, ConnectSandboxProviderRequest, ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse, DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest, DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse, FindFilesRequest, FindFilesResponse, ForgetSetUpRequest, ForgetSetUpResponse, ForgetSharedFileRequest, ForgetSharedFileResponse, ListGitHubRepositoriesRequest, ListGitHubRepositoriesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest, ProposeSetUpResponse, ReadProviderUsageRequest, ReadProviderUsageResponse, ReadSharedFileRequest, ReadSharedFileResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind, SaveSharedFileRequest, SaveSharedFileResponse, SetRepositorySizeRequest,
     SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse, SleepNowRequest,
     SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
     SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
@@ -125,6 +116,15 @@ impl SandboxService for Sandboxes {
             .disconnect_account(&request.get_ref().provider_id)
             .map_err(status)?;
         Ok(Response::new(DisconnectSandboxProviderResponse {}))
+    }
+
+    async fn read_provider_usage(
+        &self,
+        request: Request<ReadProviderUsageRequest>,
+    ) -> Result<Response<ReadProviderUsageResponse>, Status> {
+        self.of_a_person(&request)?
+            .read_provider_usage(request.get_ref());
+        Ok(Response::new(ReadProviderUsageResponse {}))
     }
 
     async fn start_task(

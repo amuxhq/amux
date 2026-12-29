@@ -11,7 +11,7 @@ generated code that is out of date.
 The set has two parts:
 
 - **Drawn**: amux's own icons, in `apps/icons/drawn.py`. These are the
-  things that are amux's: the places (home, devices, sandboxes, settings),
+  things that are amux's: the places (home, devices, sandboxes, secrets, settings),
   new agent, the agent and its states (working, done, needs you, unsent
   message, settled, failed, offline),
   the kinds of device (laptop, desktop, phone, server), send, stop and

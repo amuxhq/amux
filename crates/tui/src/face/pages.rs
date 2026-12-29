@@ -495,6 +495,9 @@ pub(super) fn leader_panel(face: &Face, paint: &mut Paint<'_>, area: Rect) {
     if face.screen.frame.sandboxes {
         keys.push((app_term::SANDBOXES_KEY.to_string(), "sandboxes"));
     }
+    if face.screen.pages.secrets_offered {
+        keys.push((app_term::SECRETS_KEY.to_string(), "secrets"));
+    }
     keys.extend([
         (app_term::REPORT_KEY.to_string(), "report a problem"),
         ("?".to_owned(), "keys"),

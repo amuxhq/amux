@@ -102,3 +102,15 @@ pub fn ms(time: Option<&str>) -> Option<Ms> {
     let time: jiff::Timestamp = time?.parse().ok()?;
     time.as_millisecond().try_into().ok()
 }
+
+/// `ms` as every provider reads a time.
+pub fn time(ms: Ms) -> String {
+    let time = i64::try_from(ms).ok();
+    let time = time.and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok());
+    time.unwrap_or_default().to_string()
+}
+
+/// Dollars in the millionths money is kept in.
+pub fn micros(dollars: f64) -> u64 {
+    (dollars * 1e6).round() as u64
+}

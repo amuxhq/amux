@@ -31,10 +31,22 @@ pub enum Need {
 /// what is asked for by the same words later is the one they gave.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Which {
-    /// The saved one of exactly this name.
+    /// The saved one of this name.
     Saved(String),
     /// One that isn't saved, by what the agent calls it.
     New(String),
+}
+
+impl Which {
+    /// Whether both are the same one: no two secrets differ only in capitals.
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Saved(one), Self::Saved(other)) | (Self::New(one), Self::New(other)) => {
+                one.eq_ignore_ascii_case(other)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// A key as its person gave it.
@@ -178,7 +190,7 @@ impl<C: Call, K: Given> Uses<C, K> {
         let mut open = self.open.iter().rev().filter(|open| open.covers(&need));
         open.find_map(|open| {
             let key = |(placeholder, which): (&str, Which)| {
-                let (_, key) = open.keys.iter().find(|(given, _)| *given == which)?;
+                let (_, key) = open.keys.iter().find(|(given, _)| given.is(&which))?;
                 Some((placeholder.to_owned(), key.clone()))
             };
             call.secrets().map(key).collect()
@@ -189,7 +201,7 @@ impl<C: Call, K: Given> Uses<C, K> {
     /// list may not have yet.
     pub fn knows(&self, name: &str) -> bool {
         let mut given = self.open.iter().flat_map(|open| &open.keys);
-        given.any(|(_, key)| key.name() == name)
+        given.any(|(_, key)| key.name().eq_ignore_ascii_case(name))
     }
 
     /// The person allows `id` with `given`, a key for each placeholder. What

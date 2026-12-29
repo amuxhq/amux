@@ -6,9 +6,10 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::{Client, Method, RequestBuilder};
+use sandbox_core::device::Ms;
 use sandbox_core::provider::{
-    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Plan,
-    Power, ProviderError, RunOutput, SavedCopy, Size,
+    Account, Allowance, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
+    Plan, Power, ProviderError, RunOutput, SavedCopy, Since, Size, Usage,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -86,6 +87,25 @@ impl Boat {
             .timeout(ANSWERS_WITHIN)
     }
 
+    async fn limits(&self) -> Result<Limits, ProviderError> {
+        let asked = self.ask(Method::GET, "limits");
+        answer(asked).await.map_err(error)
+    }
+
+    /// What everything amux made cost since `from`, at boat's list price.
+    async fn spent(&self, from: Ms) -> Result<u64, ProviderError> {
+        let label = format!("label:{OURS}");
+        let asked = self
+            .ask(Method::GET, "usage")
+            .query(&[("groupBy", &*label), ("since", &*http::time(from))]);
+        let used: Used = answer(asked).await.map_err(error)?;
+        let ours = used
+            .groups
+            .iter()
+            .find(|group| group.value.as_deref() == Some("1"));
+        Ok(http::micros(ours.map_or(0.0, |ours| ours.dollars)))
+    }
+
     async fn info(&self, id: &str) -> Result<Sandbox, ProviderError> {
         let asked = self.ask(Method::GET, &format!("sandboxes/{id}"));
         let one: One = answer(asked).await.map_err(error)?;
@@ -132,15 +152,11 @@ impl Boat {
         if !too_large.contains(&code(&refused)) {
             return error(refused);
         }
-        let limits = answer(self.ask(Method::GET, "limits")).await;
-        let paid = limits
-            .ok()
-            .filter(|it: &Limits| it.sandbox_plan_key != "trial");
-        let dollars = paid.and_then(|it| it.sandbox_plan_dollars);
+        let dollars = self.limits().await.ok().and_then(|it| it.dollars());
         ProviderError::Refused {
             said: refused.text("message").to_owned(),
             plan: Some(Plan {
-                dollars: dollars.filter(|dollars| *dollars > 0.0).map(|it| it as u32),
+                dollars: dollars.map(|it| it as u32),
             }),
         }
     }
@@ -174,6 +190,52 @@ struct Me {
 struct User {
     login: String,
     email: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Limits {
+    /// `trial` before anything was paid.
+    sandbox_plan_key: Option<String>,
+    sandbox_plan_dollars: Option<f64>,
+    #[serde(default)]
+    plan_included: Option<Included>,
+    #[serde(default)]
+    machine_types: Vec<MachineType>,
+}
+
+impl Limits {
+    /// What the plan costs a month, where the account pays for one.
+    fn dollars(&self) -> Option<f64> {
+        let is_trial = self.sandbox_plan_key.as_deref() == Some("trial");
+        self.sandbox_plan_dollars
+            .filter(|dollars| *dollars > 0.0 && !is_trial)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Included {
+    vm_hours: f64,
+    vm_hours_remaining: f64,
+    period_end: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MachineType {
+    r#type: String,
+    available: bool,
+}
+
+#[derive(Deserialize)]
+struct Used {
+    groups: Vec<Group>,
+}
+
+#[derive(Deserialize)]
+struct Group {
+    value: Option<String>,
+    dollars: f64,
 }
 
 #[derive(Deserialize)]
@@ -312,15 +374,6 @@ fn error(refused: Refused) -> ProviderError {
     }
 }
 
-/// What the account has to pay for machines with.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Limits {
-    /// `trial` before anything was paid.
-    sandbox_plan_key: String,
-    sandbox_plan_dollars: Option<f64>,
-}
-
 async fn done(asked: RequestBuilder) -> Result<(), Refused> {
     http::sent("boat", asked).await.map(drop)
 }
@@ -367,6 +420,36 @@ impl SandboxProvider for Boat {
         Ok(Account {
             label: me.user.email.unwrap_or(me.user.login),
         })
+    }
+
+    async fn sizes(&self) -> Result<Vec<Size>, ProviderError> {
+        let types = self.limits().await?.machine_types;
+        let has = |word: &str| types.iter().any(|it| it.r#type == word && it.available);
+        let sizes = SIZES.iter().filter(|(word, _)| has(word));
+        Ok(sizes.map(|(_, size)| *size).collect())
+    }
+
+    async fn usage(&self, since: Since) -> Result<Usage, ProviderError> {
+        let limits = self.limits().await?;
+        let [today, week, month] = since.each(|from| self.spent(from));
+        let plan = limits.dollars().map(|cost| format!("${cost} plan"));
+        let left = limits.plan_included.and_then(|has| {
+            Some(Allowance {
+                hours_left: has.vm_hours_remaining,
+                hours: has.vm_hours,
+                renews_at: ms(has.period_end.as_deref())?,
+            })
+        });
+        Ok(Usage {
+            plan,
+            spent: [Some(today.await?), Some(week.await?), Some(month.await?)],
+            is_reckoned: false,
+            left,
+        })
+    }
+
+    fn billing_page(&self, _: &str) -> Option<String> {
+        Some("https://boat.dev/dashboard?tab=billing".into())
     }
 
     async fn list(&self) -> Result<Listing, ProviderError> {

@@ -40,8 +40,10 @@ impl ApprovalService for Approvals {
     ) -> Result<Response<ListSecretsResponse>, Status> {
         let runtime = upgrade(&self.runtime)?;
         approvals::asking(runtime.host(), &Caller::of(&request)?).map_err(status)?;
-        let secrets = runtime.listed_secrets();
-        Ok(Response::new(ListSecretsResponse { secrets }))
+        Ok(Response::new(ListSecretsResponse {
+            secrets: runtime.listed_secrets(),
+            not_shared: runtime.is_left_out(),
+        }))
     }
 
     async fn ask_for_command(
@@ -52,18 +54,17 @@ impl ApprovalService for Approvals {
         let from = request.extensions().get::<CalledBy>().and_then(|by| by.0);
         let runtime = upgrade(&self.runtime)?;
         let given = runtime.ask_for_command(from, request.into_inner()).await;
-        let given = given.map_err(status)?;
-        Ok(Response::new(AskForCommandResponse { given }))
+        Ok(Response::new(given.map_err(status)?))
     }
 
     async fn answer_approval(
         &self,
         request: Request<AnswerApprovalRequest>,
     ) -> Result<Response<AnswerApprovalResponse>, Status> {
-        approvals::decides(&Caller::of(&request)?).map_err(status)?;
+        let at = approvals::decides(&Caller::of(&request)?).map_err(status)?;
         let runtime = upgrade(&self.runtime)?;
         let answered =
-            tokio::spawn(async move { runtime.answer_approval(request.into_inner()).await });
+            tokio::spawn(async move { runtime.answer_approval(at, request.into_inner()).await });
         answered.await.map_err(ended)?.map_err(status)?;
         Ok(Response::new(AnswerApprovalResponse {}))
     }

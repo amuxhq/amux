@@ -3,9 +3,11 @@
 //!
 //! The limits come with the fleet: each device says what it last read of
 //! the accounts it is signed in to. What agents used is asked of every
-//! device, and only while the page is open.
+//! device, and what sandboxes cost of their providers, only while the page is
+//! open.
 
 mod activity;
+mod charges;
 pub mod model;
 mod redeem;
 mod view;
@@ -13,6 +15,7 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use activity::Activity;
+pub use charges::{Charged, CompanyCharges, HoursLeft, SandboxCharges, charged};
 use redeem::{Came, Redeeming};
 use ui_state::{AgentKey, FleetState, HostId};
 pub use view::{
@@ -43,6 +46,8 @@ pub enum UsageAct {
     /// Yes to the question about this one.
     Confirm(ResetOf),
     Cancel,
+    /// Goes to the page about bills of a company sandboxes run at.
+    OpenBilling(ByteKey),
     /// Shows the whole of one of the lists of what was used.
     ShowAll(UsageList),
 }
@@ -72,6 +77,12 @@ pub struct Usage {
     accounts: Memo<(u64, Ms), UsageView>,
     /// The devices asked to read their limits again since the page opened.
     read: BTreeSet<HostId>,
+    /// When the companies sandboxes run at were last asked what they charge
+    /// since the page opened, and which.
+    charges_read: Option<Ms>,
+    charges_of: BTreeSet<Vec<u8>>,
+    /// When the person's day began.
+    today_from: Ms,
     /// The account whose page is open, by its key: its place in the list
     /// moves.
     open: Option<Vec<u8>>,
@@ -122,6 +133,7 @@ impl Usage {
                 }
             }
             UsageAct::Cancel => self.question = None,
+            UsageAct::OpenBilling(provider) => Self::open_billing(profile, &provider.0, cx),
             UsageAct::ShowAll(list) => {
                 self.whole.insert(list);
             }
@@ -142,6 +154,7 @@ impl Usage {
         self.hear_redeemed(profile, cx);
         if !shown {
             self.read.clear();
+            self.charges_read = None;
             self.question = None;
             self.whole.clear();
             self.activity.values_mut().for_each(Activity::leave);
@@ -158,6 +171,7 @@ impl Usage {
         self.question.take_if(|of| !listed(&of.account.0));
         if shown {
             self.read_limits(profile, cx);
+            self.read_charges(profile, cx);
             self.ask_activity(profile, accounts.activity_mark, cx);
             self.read_unread(profile, cx);
         }

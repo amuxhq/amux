@@ -9,12 +9,6 @@ use wire::{SandboxSize, SandboxStep, SandboxTrouble};
 
 use super::ProviderKind;
 
-/// A provider's site, where the person is sent to do something there.
-pub(super) struct Pages {
-    pub(super) billing: &'static str,
-    pub(super) status: &'static str,
-}
-
 impl ProviderKind {
     pub(crate) fn of(kind: wire::SandboxProviderKind) -> Option<Self> {
         match kind {
@@ -55,22 +49,14 @@ impl ProviderKind {
         }
     }
 
-    pub(super) fn pages(self) -> Option<Pages> {
-        Some(match self {
-            Self::Boat => Pages {
-                billing: "https://boat.dev/dashboard?tab=billing",
-                status: "https://status.boat.dev",
-            },
-            Self::Sprites => Pages {
-                billing: "https://fly.io/dashboard/personal/billing",
-                status: "https://status.flyio.net",
-            },
-            Self::E2b => Pages {
-                billing: "https://console.e2b.dev/?tab=billing",
-                status: "https://status.e2b.dev",
-            },
-            Self::Server => return None,
-        })
+    /// Where it says whether it works.
+    pub(super) fn status_page(self) -> Option<&'static str> {
+        match self {
+            Self::Boat => Some("https://status.boat.dev"),
+            Self::Sprites => Some("https://status.flyio.net"),
+            Self::E2b => Some("https://status.e2b.dev"),
+            Self::Server => None,
+        }
     }
 
     /// What to do on the page that has just opened.
@@ -201,8 +187,13 @@ pub(super) fn starts_used(provider: &str) -> String {
     format!("You’ve used all the starts your {provider} plan includes for now.")
 }
 
+/// Of a device that nobody has said is the person's.
+pub(super) const IF_IT_IS_YOURS: &str = "If it is, it can start your sandboxes and offer your \
+     secrets by name, and it holds your sandboxes’ sign-ins and shared files. It can’t open a \
+     secret by itself.";
+
 /// `at` is a time of day.
-pub(super) fn starts_from(at: &str) -> String {
+pub(crate) fn starts_from(at: &str) -> String {
     format!("This can start from {at}.")
 }
 
@@ -564,22 +555,6 @@ pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
         detail: "Replace the secrets in it where each came from.".to_owned(),
-        url: None,
-    }
-}
-
-/// It is still locked there, unlike the rest.
-pub(crate) fn held_secret(about: wire::shared_secret::About) -> Held {
-    let at = match about.websites.first() {
-        Some(website) => format!("make a new key at {website}"),
-        None => "make a new one where it came from".to_owned(),
-    };
-    Held {
-        name: about.name,
-        detail: format!(
-            "Still locked behind that device’s face, finger or passcode. If somebody may know \
-             the passcode, {at} and replace it in Secrets."
-        ),
         url: None,
     }
 }

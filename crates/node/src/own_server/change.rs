@@ -5,9 +5,11 @@
 use std::time::Duration;
 
 use tonic::Status;
-use vm_core::{Amounts, State};
+use vm_core::{Amounts, Stage, State};
 use wire::machine_service_client::MachineServiceClient;
-use wire::{ErrorCode, MachineLimits, SetMachineLimitsRequest, TurnOffMachinesRequest};
+use wire::{
+    ErrorCode, MachineLimits, SetMachineLimitsRequest, SleepMachinesRequest, TurnOffMachinesRequest,
+};
 
 use super::{Places, service, state};
 use crate::grpc::wire_error;
@@ -20,6 +22,28 @@ fn not(why: &str) -> wire::Error {
 
 fn said(status: Status) -> wire::Error {
     not(status.message())
+}
+
+/// How long this device's sandboxes have to fall asleep before amux stops all
+/// the same: well within what a supervisor gives its daemon to stop.
+const ASLEEP_WITHIN: Duration = Duration::from_secs(20);
+
+/// Puts the sandboxes on this device to sleep, where it has any.
+pub(crate) async fn sleep_all(places: &Places) {
+    let is_on = matches!(state(&places.root), Ok(Some(state))
+        if state.owner == places.account.uid && state.stage == Stage::On);
+    if !is_on {
+        return;
+    }
+    let asleep = async {
+        let mut machines = wire::machine_service_client(service(&places.socket).await?);
+        machines.sleep_machines(SleepMachinesRequest {}).await
+    };
+    match tokio::time::timeout(ASLEEP_WITHIN, asleep).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(status)) => tracing::warn!("sandboxes stay awake: {}", status.message()),
+        Err(_) => tracing::warn!("some sandboxes are not asleep yet"),
+    }
 }
 
 impl ProfileRuntime {
@@ -85,6 +109,13 @@ impl ProfileRuntime {
         }
         self.own_server.ring.notify_one();
         Ok(())
+    }
+
+    /// Whether the host `id` is a sandbox on this device.
+    pub(crate) fn holds_sandbox(&self, id: &[u8]) -> bool {
+        let sandbox = crate::HostId::from_slice(id).ok();
+        let sandbox = sandbox.and_then(|id| self.shared_sandbox(id));
+        sandbox.is_some_and(|sandbox| sandbox.provider_id == self.host().as_bytes())
     }
 
     /// Forgets every sandbox that was on this server, on every device: their

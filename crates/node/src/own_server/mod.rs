@@ -31,6 +31,7 @@ mod change;
 mod hand_over;
 mod set_up;
 
+pub(crate) use change::sleep_all;
 pub use set_up::GRANTED;
 
 const GIB: u64 = 1 << 30;

@@ -160,18 +160,22 @@ const RESTART_PATIENCE: Duration = Duration::from_secs(10);
 /// a program raise its own limit so far.
 const OPEN_FILES: u64 = 4096;
 
+/// How long the supervisor's word on a stop may come after its signal.
+const SAID_WITHIN: Duration = Duration::from_secs(1);
+
 /// How a running daemon ends.
 enum Ended {
-    /// Asked to stop, or its supervisor went: it shuts down and exits.
-    Stop,
+    /// It shuts down and exits, for its supervisor to start the next or,
+    /// `for_good`, for nobody to.
+    Stop { for_good: bool },
     /// It restarts itself to run the experiments the config switches on:
     /// it shuts down, then starts again in place.
     Relaunch,
 }
 
 /// Runs the daemon in the foreground until it is asked to stop: by a
-/// client's shutdown call, SIGTERM or SIGINT, or its supervisor's end of the
-/// pipe closing. `named` is the config file named on the command line or
+/// client's shutdown call, SIGTERM or SIGINT, or its supervisor's word or the
+/// end of its pipe. `named` is the config file named on the command line or
 /// in the environment, as the daemon was started with it. It restarts itself when the experiments the config
 /// switches on are no longer the ones it runs: under a supervisor by asking
 /// it to, as the supervisor restarts it onto an installed update; without
@@ -265,7 +269,7 @@ pub fn run_daemon(
         );
         // The waits borrow the daemon, so they end before it shuts down.
         let ended = {
-        let gone = supervisor_gone(supervisor);
+        let told = told_by_supervisor(supervisor);
         let signalled = terminated();
         let restart = async {
             // The next start reads the config as this one did: one it would
@@ -287,13 +291,13 @@ pub fn run_daemon(
                 .await
         };
         let asks = crate::mac_app::follow_asks(named, daemon.front_door());
-        tokio::pin!(gone, signalled, restart, asks);
+        tokio::pin!(told, signalled, restart, asks);
         let mut asked: Option<tokio::time::Instant> = None;
         loop {
             tokio::select! {
                 () = daemon.shutdown_requested() => {
                     tracing::info!("a client asked the daemon to stop");
-                    break Ended::Stop;
+                    break Ended::Stop { for_good: !supervised };
                 }
                 // Never resolves: each change of the machine's interfaces
                 // moves every profile's links onto the paths that work now.
@@ -301,13 +305,22 @@ pub fn run_daemon(
                 () = &mut asks => {}
                 () = &mut signalled => {
                     tracing::info!("signalled to stop");
-                    break Ended::Stop;
+                    let said = match supervised {
+                        true => tokio::time::timeout(SAID_WITHIN, &mut told).await.ok(),
+                        false => None,
+                    };
+                    // Nobody may have said why. A Mac going down signals
+                    // everything, and its sandboxes have nobody else. On Linux
+                    // they have a service of their own, and a daemon run by a
+                    // service manager is signalled to start it again, too.
+                    let for_good = said.map_or(cfg!(target_os = "macos"), |ending| {
+                        ending == node::Ending::ForGood
+                    });
+                    break Ended::Stop { for_good };
                 }
-                // The supervisor is gone: exit, so whoever starts a
-                // supervisor again gets a fresh daemon under it.
-                () = &mut gone => {
-                    tracing::info!("the supervisor went away");
-                    break Ended::Stop;
+                ending = &mut told => {
+                    tracing::info!(?ending, "the supervisor stops the daemon, or went away");
+                    break Ended::Stop { for_good: ending == node::Ending::ForGood };
                 }
                 wanted = &mut restart, if asked.is_none() => {
                     tracing::info!(
@@ -345,7 +358,7 @@ pub fn run_daemon(
                                 ?answer,
                                 "the supervisor did not restart the daemon; exiting for it to start a new one"
                             );
-                            break Ended::Stop;
+                            break Ended::Stop { for_good: false };
                         }
                     }
                 }
@@ -353,12 +366,16 @@ pub fn run_daemon(
                     if asked.is_some() =>
                 {
                     tracing::warn!("the supervisor did not stop the daemon; exiting for it to start a new one");
-                    break Ended::Stop;
+                    break Ended::Stop { for_good: false };
                 }
             }
         }
         };
-        daemon.shutdown().await.context("shutting down")?;
+        let stopped = match ended {
+            Ended::Stop { for_good: true } => daemon.stop_for_good().await,
+            _ => daemon.shutdown().await,
+        };
+        stopped.context("shutting down")?;
         Ok::<_, anyhow::Error>(ended)
     });
     // Every task and socket of this run goes with the runtime; the
@@ -368,7 +385,7 @@ pub fn run_daemon(
     // console, logoff or shutdown) may end the process now.
     os::signal::finished();
     match ended? {
-        Ended::Stop => Ok(()),
+        Ended::Stop { .. } => Ok(()),
         Ended::Relaunch => {
             tracing::info!("starting again in place");
             Err(crate::relaunch::relaunch()).context("starting the daemon again")
@@ -485,9 +502,9 @@ fn edge_options(config: &InstallationConfig) -> node::EdgeOptions {
     }
 }
 
-async fn supervisor_gone(pipe: Option<node::ActivationPipe>) {
+async fn told_by_supervisor(pipe: Option<node::ActivationPipe>) -> node::Ending {
     match pipe {
-        Some(pipe) => pipe.closed().await,
+        Some(pipe) => pipe.ends().await,
         None => std::future::pending().await,
     }
 }

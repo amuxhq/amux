@@ -179,6 +179,8 @@ impl Place {
         let unit = format!("--unit={}", self.unit());
         let slice = format!("--slice={SLICE}");
         let user = format!("--property=User={VM_USER}");
+        // As the server goes down, the service puts it to sleep first.
+        let after = format!("--property=Before={}", setup::SERVICE);
         let hidden = format!("--property=TemporaryFileSystem={}", machines.display());
         let own = format!("--property=BindPaths={}", dir.display());
         let mut all = vec![
@@ -187,6 +189,7 @@ impl Place {
             "--service-type=exec",
             &unit,
             &slice,
+            &after,
             &user,
             "--property=SupplementaryGroups=kvm",
             "--property=KillSignal=SIGKILL",
@@ -213,7 +216,13 @@ impl Place {
 
     /// Ends the process, as pulling the plug would.
     pub fn end(self) -> Result<()> {
-        let _ = command("systemctl", &["stop", &self.unit()]);
+        // As the server goes down, stopping it would wait for this service to
+        // have ended.
+        let how: &[&str] = match is_going_down() {
+            true => &["kill", "--signal=KILL"],
+            false => &["stop"],
+        };
+        let _ = command("systemctl", &[how, &[&*self.unit()]].concat());
         let started = Instant::now();
         while self.is_alive() {
             if started.elapsed() > Duration::from_secs(30) {
@@ -310,6 +319,13 @@ pub fn fingerprint(firecracker: &str) -> Result<String> {
         }
     }
     Ok(found)
+}
+
+/// Whether the server is being shut down or started again.
+pub fn is_going_down() -> bool {
+    let said = Command::new("systemctl").arg("is-system-running").output();
+    // It fails with every answer but one.
+    said.is_ok_and(|said| said.stdout.trim_ascii() == b"stopping")
 }
 
 const FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";

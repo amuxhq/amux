@@ -19167,6 +19167,30 @@ impl ::prost::Name for StopVirtualMachineResponse {
         "type.googleapis.com/amux.v1.StopVirtualMachineResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepMachinesRequest {}
+impl ::prost::Name for SleepMachinesRequest {
+    const NAME: &'static str = "SleepMachinesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepMachinesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepMachinesRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepMachinesResponse {}
+impl ::prost::Name for SleepMachinesResponse {
+    const NAME: &'static str = "SleepMachinesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepMachinesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepMachinesResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeleteVirtualMachineRequest {
     #[prost(string, tag = "1")]
@@ -19347,7 +19371,8 @@ pub mod machine_service_client {
     /// server's daemon passes the same calls on from the person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
-    /// state but RunInMachine, which waits for a wake that is under way. Errors
+    /// state but RunInMachine, which waits for a wake that is under way, and
+    /// SleepMachines. Errors
     /// are NOT_FOUND where there is no such machine, RESOURCE_EXHAUSTED where
     /// another has to sleep first, FAILED_PRECONDITION where the person has to
     /// change something, and UNAVAILABLE where asking again later is enough,
@@ -19631,6 +19656,33 @@ pub mod machine_service_client {
                 .insert(GrpcMethod::new("amux.v1.MachineService", "StopVirtualMachine"));
             self.inner.unary(req, path, codec).await
         }
+        /// Puts every machine to sleep, for a computer or an amux that is about to
+        /// stop, and answers once none is on its way there. They are not waited for
+        /// to give back memory first, so more of it is written.
+        pub async fn sleep_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SleepMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SleepMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineService/SleepMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.MachineService", "SleepMachines"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn delete_virtual_machine(
             &mut self,
             request: impl tonic::IntoRequest<super::DeleteVirtualMachineRequest>,
@@ -19813,6 +19865,16 @@ pub mod machine_service_server {
             tonic::Response<super::StopVirtualMachineResponse>,
             tonic::Status,
         >;
+        /// Puts every machine to sleep, for a computer or an amux that is about to
+        /// stop, and answers once none is on its way there. They are not waited for
+        /// to give back memory first, so more of it is written.
+        async fn sleep_machines(
+            &self,
+            request: tonic::Request<super::SleepMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SleepMachinesResponse>,
+            tonic::Status,
+        >;
         async fn delete_virtual_machine(
             &self,
             request: tonic::Request<super::DeleteVirtualMachineRequest>,
@@ -19850,7 +19912,8 @@ pub mod machine_service_server {
     /// server's daemon passes the same calls on from the person's other devices.
     ///
     /// Each call is one plain request: nothing waits for a machine to reach a
-    /// state but RunInMachine, which waits for a wake that is under way. Errors
+    /// state but RunInMachine, which waits for a wake that is under way, and
+    /// SleepMachines. Errors
     /// are NOT_FOUND where there is no such machine, RESOURCE_EXHAUSTED where
     /// another has to sleep first, FAILED_PRECONDITION where the person has to
     /// change something, and UNAVAILABLE where asking again later is enough,
@@ -20295,6 +20358,51 @@ pub mod machine_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StopVirtualMachineSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineService/SleepMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct SleepMachinesSvc<T: MachineService>(pub Arc<T>);
+                    impl<
+                        T: MachineService,
+                    > tonic::server::UnaryService<super::SleepMachinesRequest>
+                    for SleepMachinesSvc<T> {
+                        type Response = super::SleepMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SleepMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineService>::sleep_machines(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SleepMachinesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

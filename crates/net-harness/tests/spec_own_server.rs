@@ -226,3 +226,66 @@ async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
     assert!(asked.elapsed() < Duration::from_secs(30));
     world.end().await;
 }
+
+/// A sandbox on the person's own computer, in the middle of a turn that takes
+/// some seconds more.
+async fn at_work(server: &PretendServer) -> World {
+    let long = vec![
+        text("The paint has to dry."),
+        Step::Pause { ms: 4_000 },
+        text(OPENED),
+        Step::TurnEnd,
+    ];
+    let world = World::beside(server, long).await;
+    server.turn_on(AMOUNTS);
+    is_theirs(&world).await;
+    let mut door = world.net.front_door(SERVER).await.unwrap();
+    let asked = wire::UpdateSettingsRequest {
+        keep_awake: Some(true),
+        ..Default::default()
+    };
+    door.update_settings(asked).await.unwrap();
+    assert!(!world.net.keeps_awake(SERVER).unwrap());
+    world.start(PHONE).await;
+    world.until_says(SERVER, "The paint has to dry.").await;
+    world
+}
+
+/// Nobody notices an update: the sandbox runs on without amux, and its agent
+/// ends its turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_of_amux_leaves_its_sandboxes_running() {
+    let server = PretendServer::new();
+    let mut world = at_work(&server).await;
+    let awake = world.until("the computer to be kept awake", || async {
+        world
+            .net
+            .keeps_awake(SERVER)
+            .unwrap()
+            .then_some(())
+            .ok_or("no")
+    });
+    awake.await.unwrap();
+    let before = world.on_machine("echo $AMUX_TEST_BOOT_ID").await;
+    world.net.update_daemon(SERVER).await.unwrap();
+    assert_eq!(world.machines().await[0].power, Power::Running);
+    let after = world.on_machine("echo $AMUX_TEST_BOOT_ID").await;
+    assert_eq!(before, after);
+    world.until_says(PHONE, OPENED).await;
+    world.until_power(Power::Asleep).await;
+    assert!(!world.net.keeps_awake(SERVER).unwrap());
+    world.end().await;
+}
+
+/// Somebody stops amux there: by the time it is gone its sandboxes are asleep,
+/// whatever they were at. Started again, it has the one at work go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_amux_puts_its_sandboxes_to_sleep_first() {
+    let server = PretendServer::new();
+    let mut world = at_work(&server).await;
+    world.net.stop_daemon(SERVER).await.unwrap();
+    assert_eq!(world.machines().await[0].power, Power::Asleep);
+    world.net.restart_daemon(SERVER).await.unwrap();
+    world.until_says(PHONE, OPENED).await;
+    world.end().await;
+}

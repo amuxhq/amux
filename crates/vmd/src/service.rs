@@ -706,6 +706,23 @@ impl Service {
         Ok(())
     }
 
+    /// Puts every machine to sleep, and waits until none is on its way there.
+    pub fn sleep_all(self: &Arc<Self>) {
+        // None is waited for to give back memory.
+        *lock(&self.short_at) = Some(Instant::now());
+        let machines: Vec<_> = lock(&self.machines).values().cloned().collect();
+        for held in &machines {
+            if lock(&held.work).want == Want::Awake || held.machine.is_alive() {
+                self.carry(held, Want::Asleep);
+            }
+        }
+        for held in &machines {
+            if held.settle() {
+                tracing::warn!(machine = held.machine.name, "it is still awake");
+            }
+        }
+    }
+
     pub fn delete(&self, name: &str) -> Done<()> {
         let Ok(held) = self.held(name) else {
             return Ok(());

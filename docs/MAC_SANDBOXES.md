@@ -26,6 +26,7 @@ It needs Apple silicon and macOS 15.
 | --- | --- | --- |
 | Holds the machines | A root service of its own, `amux vmd` | The person's daemon. Nothing takes root |
 | While amux restarts | Machines run on | Machines run on, each process being its own |
+| As the computer shuts down | The service has 60 seconds to put them to sleep | The daemon has the few seconds macOS gives it |
 | Turned on by | `sudo`, with a password | Whoever may ask the daemon |
 | Kept in | `/var/lib/amuxvm` | `sandboxes/` in the installation's folder |
 | Clones by | XFS or btrfs, else a pool | APFS |
@@ -54,6 +55,16 @@ macOS a machine starts from its disk.
 
 A Mac that sleeps stops its machines' clocks. The service notices that the time
 moved further than it waited, and sets them.
+
+When amux is stopped, its sandboxes are put to sleep first, and they run on
+through an update or a crash
+([the rules](SANDBOX_SERVERS.md#when-amux-or-the-computer-stops)). A Mac that
+shuts down asks every program to end before it ends them. A machine doesn't
+listen to that (`SIGTERM`), or it would be gone before the daemon had saved it.
+One that isn't saved in time starts from its disk, as after a power cut.
+
+While an agent in one of them works, the Mac is kept awake as for an agent on
+the Mac itself.
 
 ## Beside what the person does
 
@@ -143,7 +154,8 @@ server's machines as a paired device does
 (`sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`) use a Mac's.
 `vmd-proof cycles` and `cuts` have databases sleep and wake while the service, or
 everything, is killed; `$VMD_KILL` is a script that does it, given the name of
-the unit it is on a server.
+the unit it is on a server. `vmd-proof sleep-all` is what amux does as it is
+stopped.
 
 ## Rejected
 

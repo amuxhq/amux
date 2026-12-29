@@ -999,7 +999,7 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     });
     told.await.unwrap();
     // With the server's amux gone, nothing else reaches it.
-    world.net.stop_daemon("server").await.unwrap();
+    world.net.kill_daemon("server").await.unwrap();
     world.until_says(PHONE, OPENED).await;
     world.until_power(Power::Asleep).await;
     // It alone can have the machine wake.

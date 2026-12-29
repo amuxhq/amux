@@ -28,7 +28,7 @@ pub const PROGRAMS: &str = "/usr/local/libexec/amux";
 const STABLE: &str = "stable";
 /// How long a newer amux has to answer before the one before it is back.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
-const SERVICE: &str = "amux-vmd.service";
+pub const SERVICE: &str = "amux-vmd.service";
 const UNIT: &str = "/etc/systemd/system/amux-vmd.service";
 /// The networks machines may be given, the first that is free here.
 const NETWORKS: [[u8; 2]; 4] = [[10, 213], [10, 147], [172, 29], [10, 61]];
@@ -553,6 +553,7 @@ StartLimitIntervalSec=0
 ExecStart={PROGRAMS}/amux vmd
 Restart=always
 RestartSec=100ms
+TimeoutStopSec=60
 UMask=0077
 
 [Install]

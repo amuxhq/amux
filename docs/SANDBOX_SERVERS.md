@@ -221,9 +221,34 @@ moved on corrupts it.
 | --- | --- | --- |
 | The service is killed or updated | Kept | Kept |
 | Sleep and wake | Kept | Kept |
-| The server restarts while a machine is asleep | Kept, if the kernel, Firecracker and processor are the same | Kept |
+| The server restarts, with the machine asleep or put to sleep on the way down | Kept, if the kernel, Firecracker and processor are the same | Kept |
 | The server loses power while a machine is awake | Start again | As after a power cut on any computer: what was synced |
 | Memory can't be saved or loaded | Start again | Kept |
+
+## When amux or the computer stops
+
+| What happens | Its sandboxes |
+| --- | --- |
+| amux is updated, started again by itself, or crashes | Run on |
+| Somebody stops amux | Are put to sleep, then amux ends |
+| The computer shuts down or restarts | Are put to sleep, as far as time allows |
+
+What an awake sandbox does is lost with the computer it is on, and nobody
+reaches it while amux there is stopped. So the last thing a daemon does that is
+stopped for good is to ask `vmd` to put all to sleep (`MachineService.SleepMachines`).
+Its supervisor tells it which of the two a stop is
+([Activation](SUPERVISOR.md#activation)). It waits 20 seconds at most, so that
+the supervisor doesn't end it first; `vmd` goes on with what is left.
+
+A server that goes down stops its units in the reverse of the order they are
+in. Each machine's unit is ordered before `amux-vmd.service`, so the service is
+stopped first, sees by `systemctl is-system-running` that this is no restart of
+its own, and has 60 seconds to put the machines to sleep. It ends their
+processes itself then, as `systemctl stop` would wait for the service to have
+ended.
+
+Put to sleep this way, a machine is saved as it stands, so a key in use at that
+moment is in its memory file, as with a full disk (below).
 
 ## Limits
 

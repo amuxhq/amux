@@ -21,10 +21,10 @@ use wire::{
     DescribeMachinesRequest, DescribeMachinesResponse, ListMachinesRequest, ListMachinesResponse,
     MachineLimits, MachinePower, MachineSize, RunInMachineRequest, RunInMachineResponse,
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
-    SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
-    StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
-    TurnOffMachinesResponse, UpdateMachineServiceRequest, UpdateMachineServiceResponse,
-    VirtualMachine,
+    SetMachineLimitsResponse, SleepMachinesRequest, SleepMachinesResponse,
+    StartVirtualMachineRequest, StartVirtualMachineResponse, StopVirtualMachineRequest,
+    StopVirtualMachineResponse, TurnOffMachinesRequest, TurnOffMachinesResponse,
+    UpdateMachineServiceRequest, UpdateMachineServiceResponse, VirtualMachine,
 };
 
 use crate::machine::{Size, clear};
@@ -45,7 +45,8 @@ const OPEN_LINKS: usize = 4;
 /// How much of a link is read at a time.
 const BUFFER: usize = 256 * 1024;
 
-/// Runs a server's service until it is killed. Its machines don't notice.
+/// Runs a server's service until it is killed or told to end. Its machines
+/// don't notice, unless the server goes down: then they are put to sleep.
 /// `version` is which amux this is.
 pub async fn serve(version: Version) -> Result<()> {
     let open = || {
@@ -58,7 +59,20 @@ pub async fn serve(version: Version) -> Result<()> {
     };
     let service = tokio::task::spawn_blocking(open).await??;
     let socket = listen_on(Path::new(vm_core::SOCKET), service.config().owner)?;
-    answer_on(socket, service, version).await
+    tokio::select! {
+        answered = answer_on(socket, service.clone(), version) => answered,
+        told = os::signal::terminated() => {
+            told?;
+            let end = move || {
+                if host::is_going_down() {
+                    service.sleep_all();
+                }
+                // What a machine still runs for somebody would be waited for.
+                std::process::exit(0)
+            };
+            tokio::task::spawn_blocking(end).await?
+        }
+    }
 }
 
 /// The service's socket, for the account whose id is `owner`. Whoever asks
@@ -450,6 +464,18 @@ impl MachineService for Calls {
         let asked = request.into_inner();
         self.ask(move |service| service.stop(&asked.name)).await?;
         Ok(Response::new(StopVirtualMachineResponse {}))
+    }
+
+    async fn sleep_machines(
+        &self,
+        _: Request<SleepMachinesRequest>,
+    ) -> Answer<SleepMachinesResponse> {
+        self.ask(|service| {
+            service.sleep_all();
+            Ok(())
+        })
+        .await?;
+        Ok(Response::new(SleepMachinesResponse {}))
     }
 
     async fn delete_virtual_machine(

@@ -14,7 +14,10 @@ use daemon_core::workspaces::{
 };
 use uuid::Uuid;
 
-use super::{Maker, canonical_beyond, commit, delete_if_empty, git, refused, start_commit};
+use super::{
+    Maker, canonical_beyond, checked_out, commit, default_branch, delete_if_empty, git, needs,
+    refused, start_commit,
+};
 
 /// Where the installation keeps the worktrees it makes, by repository then
 /// agent name.
@@ -109,16 +112,15 @@ impl Maker for GitBackend {
         };
         let base_branch = match from {
             StartFrom::Checkout => {
-                let branch =
-                    git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map_err(|_| {
-                        refused(
-                            wire::ErrorCode::FailedPrecondition,
-                            format!(
-                                "{} has no branch checked out to start a new one from",
-                                folder.display()
-                            ),
-                        )
-                    })?;
+                let branch = checked_out(folder).ok_or_else(|| {
+                    refused(
+                        wire::ErrorCode::FailedPrecondition,
+                        format!(
+                            "{} has no branch checked out to start a new one from",
+                            folder.display()
+                        ),
+                    )
+                })?;
                 if commit(folder, "HEAD").is_none() {
                     return Err(refused(
                         wire::ErrorCode::FailedPrecondition,
@@ -166,7 +168,7 @@ impl Maker for GitBackend {
         }))
     }
 
-    fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String> {
+    fn make(&self, workspace: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String> {
         let path = Path::new(&workspace.id);
         let made = (|| {
             if path.exists() {
@@ -210,7 +212,17 @@ impl Maker for GitBackend {
                     tracing::warn!(id = %workspace.id, %error, "undoing an unmarked worktree failed");
                 }
             }
-            marked
+            marked?;
+            let from_branch = match &plan.from {
+                StartFrom::Checkout => checked_out(repository),
+                StartFrom::DefaultBranch => default_branch(repository),
+                StartFrom::Branch(name) => Some(name.clone()),
+                StartFrom::PullRequest(_) => None,
+            };
+            Ok(wire::MadeWorktree {
+                from_branch: from_branch.unwrap_or_default(),
+                ..needs::bring(path)
+            })
         })();
         made.map_err(|error| format!("making the worktree: {error}"))
     }
@@ -236,7 +248,7 @@ impl Maker for GitBackend {
         // not remove the worktree it runs in.
         let common = PathBuf::from(common);
         let main = common.parent().map_or(common.clone(), Path::to_owned);
-        let branch = git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+        let branch = checked_out(path);
         // Explicit flags, since a repository's
         // `status.showUntrackedFiles=no` would hide files the forced removal
         // then deletes. Ignored files are not changes: build output goes.

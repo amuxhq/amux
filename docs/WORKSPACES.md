@@ -149,6 +149,38 @@ worktrees it made on disk and deletes each one without a member, without
 consent to discard (so a dirty one is kept and disowned), which covers a crash
 between deleting a row and removing its worktree.
 
+## Ready to work in
+
+Git gives a worktree only what is in Git, and most projects do not run on that
+alone. So as part of making a worktree, before its agent starts, the host
+copies in the ignored files the project needs, from the repository's main
+checkout on that machine. On a sandbox that is the sandbox's own checkout,
+which already has the files its person shares.
+
+**Which files** is one rule,
+[`workspace-core`'s `needs`](../crates/workspace-core/src/needs.rs), and
+the same one names the files a person may share with their sandboxes
+(`FindFiles`):
+
+- What `.worktreeinclude` at the checkout's root lists, in the form of a
+  `.gitignore`. Folders may be listed. Claude Code, Codex and Conductor read
+  the same file.
+- Without one, `.env*` at any depth.
+- Only what Git ignores counts. An ignored folder is looked into only for a
+  line that names something in it by its path, so the `.env` files of packages
+  in `node_modules` never count.
+
+**How they are copied** ([`needs.rs`](../crates/node/src/workspaces/needs.rs)):
+blocks are shared where the disk can, so a listed `node_modules` costs little.
+What is in the worktree already stays. A link is not followed and not copied,
+since writing through one would change the checkout. What the new branch does
+not ignore is taken back, as the agent's next commit would publish it.
+
+What was copied, and what could not be and why, is on the agent's row
+(`Agent.worktree`), so every device says the same: `amux new --worktree`
+prints it, and a chat begins with what is missing. A file that cannot be
+copied never stops the agent from starting.
+
 ## Clearing build folders
 
 A worktree stays, with everything in it, until its last chat is deleted. An
@@ -223,7 +255,9 @@ host made it and no member outside the deleted agent's family is left in it),
 the branch checked out there, how many commits only that branch holds (no
 other branch, tag or remote-tracking ref, its own upstream aside), counted by
 the same function the removal reads so zero is exactly when the branch goes,
-and the uncommitted totals against `HEAD`. The host decides because it is the
+the uncommitted totals against `HEAD`, and which of the files copied into it
+are no longer the same as the main checkout's (Git ignores them, so it counts
+no change). The host decides because it is the
 host that removes: a row's totals cannot say what the branch holds (a line
 committed and changed again uncommitted gives equal totals over a commit of
 its own), and a merge made anywhere else takes the commits away without the
@@ -243,6 +277,8 @@ person was not shown.
 | The lifecycle rules, as one pure step | [`workspace-core`](../crates/workspace-core/README.md) |
 | Feeding it what happens to agents, holding launches until it allows them, resolving members at start | [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs) |
 | The row-first create and its name suffixing | `begin_create` and `workspace_planned` in [`families.rs`](../crates/daemon-core/src/families.rs) |
+| Which ignored files a project needs, and which of them no one hands over unasked | [`crates/workspace-core/src/needs.rs`](../crates/workspace-core/src/needs.rs) |
+| What a worktree got and lacks, in words | [`crates/app-core/src/fleet/worktree.rs`](../crates/app-core/src/fleet/worktree.rs) |
 | Planning, making, resolving and deleting worktrees | [`crates/node/src/workspaces/`](../crates/node/src/workspaces/mod.rs) |
 | When a worktree's build folders are due, and which they are | `clear_due` in [`crates/daemon-core/src/workspaces.rs`](../crates/daemon-core/src/workspaces.rs), and [`clear.rs`](../crates/node/src/workspaces/clear.rs) |
 | The model, over the real core | `WorkspaceLifecycle` in [`crates/models/src/workspaces.rs`](../crates/models/src/workspaces.rs) |
@@ -275,6 +311,9 @@ outrun the carrying host's patience for an answer.
 environment for each worktree. A person had to know two kinds of worktree and
 which one a repository got, every rule here had a second form, and what a
 project needs to run in a new worktree is mostly its ignored files.
+
+**Links to the checkout's files instead of copies.** An agent that edits its
+`.env` would edit everyone's.
 
 **Removing a settled worktree and making it again** when a chat in it is
 written to. Git cannot say which ignored files are somebody's notes or keys,

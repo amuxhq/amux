@@ -192,7 +192,7 @@ impl Maker for Sandboxed {
         }))
     }
 
-    fn make(&self, _: &Key, plan: &Plan) -> Result<(), String> {
+    fn make(&self, _: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String> {
         let config = self.config.lock().unwrap().clone();
         let made = programs::ready_for_agent(&config)
             .and_then(|()| self.check_out_and_set_up(&plan.branch, &plan.from));
@@ -201,7 +201,7 @@ impl Maker for Sandboxed {
             // Its agent ends with why, which its chat then says.
             self.at_step(SandboxStep::Ready, String::new());
         }
-        made
+        made.map(|()| wire::MadeWorktree::default())
     }
 
     /// It goes with its machine.

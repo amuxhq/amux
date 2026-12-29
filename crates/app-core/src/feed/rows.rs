@@ -315,7 +315,8 @@ pub enum RowKind {
     },
     /// Something the agent, or the end of its turn, says to the person
     /// that is not the conversation: the agent's own notice, under its own
-    /// title when it gives one, or why its turn stopped short.
+    /// title when it gives one, or why its turn stopped short. Also amux's
+    /// own, of the files the agent's worktree went without.
     Notice {
         reason: NoticeReason,
         severity: NoticeSeverity,

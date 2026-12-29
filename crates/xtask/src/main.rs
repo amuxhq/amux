@@ -268,14 +268,15 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ".amux.v1.QueuedInput.experimental",
         ".amux.v1.Snapshot.experimental",
     ]);
-    // prost derives neither for a message with a map or with one that has one,
-    // though a BTreeMap of strings and bytes is both; rows are compared and
-    // hashed.
+    // prost derives neither for a message with a map or a list of messages, or
+    // with one that has one, though all of them are both; rows are compared
+    // and hashed.
     for path in [
         "amux.v1.Agent",
         "amux.v1.AgentApprovals",
         "amux.v1.ApprovalRequest",
         "amux.v1.ApprovalRequest.wants",
+        "amux.v1.MadeWorktree",
         "amux.v1.RunCommand",
         "amux.v1.UseWebsite",
     ] {

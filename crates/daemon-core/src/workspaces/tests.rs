@@ -97,6 +97,15 @@ fn create(agent: AgentId, name: Option<&str>, new_worktree: bool, folder: &str) 
     }))
 }
 
+/// What the worktree got from its repository's main checkout.
+fn got() -> wire::MadeWorktree {
+    wire::MadeWorktree {
+        from_branch: "main".into(),
+        copied: vec![".env".into()],
+        ..wire::MadeWorktree::default()
+    }
+}
+
 impl Rig {
     fn step(&mut self, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
@@ -166,6 +175,7 @@ impl Rig {
             WorkspaceDone::Made {
                 workspace: worktree(path),
                 result: Ok(()),
+                worktree: got(),
             },
         );
         assert!(spawned(&out, agent).is_some(), "{out:#?}");
@@ -287,9 +297,11 @@ fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made() {
         WorkspaceDone::Made {
             workspace: worktree(path),
             result: Ok(()),
+            worktree: got(),
         },
     );
     assert!(!rig.view(LEAD).creating);
+    assert_eq!(rig.row(LEAD).unwrap().worktree, Some(got()));
     assert!(
         !rig.daemon
             .store
@@ -334,6 +346,7 @@ fn a_workspace_that_cannot_be_made_ends_its_agent_and_a_stop_meanwhile_waits_for
         WorkspaceDone::Made {
             workspace: worktree(path),
             result: Err("making the worktree: branch `fix` already exists on origin".into()),
+            worktree: got(),
         },
     );
     let row = rig.row(LEAD).unwrap();

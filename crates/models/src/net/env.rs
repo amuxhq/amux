@@ -3206,6 +3206,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> JobR
         WorkspaceJob::Make { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
             workspace,
             result: Ok(()),
+            worktree: wire::MadeWorktree::default(),
         }),
         WorkspaceJob::Delete { workspace, .. } => JobResult::Workspace(WorkspaceDone::Deleted {
             workspace,

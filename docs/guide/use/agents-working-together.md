@@ -148,6 +148,32 @@ amux: you can't message them or resume them, and they work in their parent's
 folder. Where Claude or Codex allows it, you can stop one from its chat, after
 a question, and the agent that started it carries on without it.
 
+## Worktrees
+
+A worktree is a folder of its own on a branch of its own, so agents can work
+on one repository at once without touching each other's files or yours. Git
+puts only what's in Git there. Most projects also need files Git ignores, such
+as `.env`, so amux copies those from your checkout before the agent starts.
+
+Without a list, amux copies every ignored file whose name starts with `.env`,
+in any folder. To choose for yourself, put a `.worktreeinclude` at the top of
+the repository. It's written like a `.gitignore`, and only files that Git
+ignores are copied:
+
+```
+.env
+certs/
+config/local.json
+```
+
+The agent has its own copies, so what it changes in them never changes your
+checkout. If a file can't be copied, the chat says which and why. Links aren't
+copied, and neither is a file the new branch doesn't ignore, since the agent's
+next commit would publish it.
+
+In a [sandbox](sandboxes.md), a subagent's worktree gets its files from the
+sandbox's own checkout.
+
 ## Settling and deleting
 
 Settling or deleting an agent does the same to its subagents, and to their
@@ -169,7 +195,8 @@ device what the delete takes with it, and say they're checking until it
 answers. When the worktree goes, they say so, with how many files have
 uncommitted changes and what becomes of its branch: it keeps its commits,
 or, when it has none that another branch doesn't hold, it goes too, so a
-branch you've merged elsewhere goes. Confirming discards the changes they
+branch you've merged elsewhere goes. They also name a copied file, such as
+`.env`, that isn't the same as your checkout's. Confirming discards the changes they
 named. If the device can't be asked, they say so, and a worktree with
 changes stays. A worktree whose changes weren't shown to you stays on disk,
 no longer amux's, and so does one you delete from an older app or with

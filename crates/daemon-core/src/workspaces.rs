@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use workspace_core::{Input as Core, MemberId, Output as Wants, Workspaces};
-pub use workspace_core::{Key, Kind, Plan, Removal, StartFrom};
+pub use workspace_core::{Key, Kind, Plan, Removal, StartFrom, needs};
 
 use crate::families::Refusal;
 use crate::ids::{AgentId, JobId, TimerId};
@@ -100,6 +100,9 @@ pub enum WorkspaceDone {
     Made {
         workspace: Key,
         result: Result<(), String>,
+        /// What a worktree got, for the row of the agent it was made for.
+        #[serde(with = "codec::message")]
+        worktree: wire::MadeWorktree,
     },
     Deleted {
         workspace: Key,
@@ -650,6 +653,23 @@ impl Daemon {
 
     // --- what the driver reports ---------------------------------------------
 
+    fn tell_what_it_got(
+        &mut self,
+        workspace: &Key,
+        worktree: wire::MadeWorktree,
+        out: &mut Vec<Output>,
+    ) {
+        for MemberId(agent) in self.workspaces.core.members(workspace) {
+            let Ok(Some(mut row)) = self.store.agent(&self.own_key(AgentId(agent))) else {
+                continue;
+            };
+            row.worktree = Some(worktree.clone());
+            if let Err(error) = self.put_own_row(&row, out) {
+                tracing::warn!(%error, "writing what an agent's worktree got failed");
+            }
+        }
+    }
+
     /// A workspace job finished. Returns whether it was one.
     pub(crate) fn workspace_job_done(
         &mut self,
@@ -678,7 +698,14 @@ impl Daemon {
                 }
                 self.start_done(out);
             }
-            WorkspaceDone::Made { workspace, result } => {
+            WorkspaceDone::Made {
+                workspace,
+                result,
+                worktree,
+            } => {
+                if result.is_ok() && workspace.kind == Kind::Git {
+                    self.tell_what_it_got(&workspace, worktree, out);
+                }
                 self.feed(Core::Made { workspace, result }, None, out);
             }
             WorkspaceDone::Deleted { workspace, removal } => {

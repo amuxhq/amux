@@ -5967,6 +5967,12 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "glob",
+    actual = ":glob-0.3",
+    visibility = ["PUBLIC"],
+)
+
 third_party_http_archive(
     name = "glob-0.3.4.crate",
     sha256 = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b",

@@ -35,6 +35,7 @@ use crate::plain_paths::canonical;
 
 mod clear;
 pub(crate) mod git;
+pub(crate) mod needs;
 
 pub use git::WORKTREES;
 
@@ -49,8 +50,9 @@ pub(crate) trait Maker: Send + Sync {
         name: &str,
         from: &StartFrom,
     ) -> Result<Option<Planned>, PlanRefusal>;
-    /// Makes the workspace by its plan, owned by this host.
-    fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String>;
+    /// Makes the workspace by its plan, owned by this host, and says what a
+    /// worktree got.
+    fn make(&self, workspace: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String>;
     /// Removes it: one with changes and no `discard` is kept and no longer
     /// this host's.
     fn delete(&self, workspace: &Key, discard: bool) -> Removal;
@@ -177,7 +179,7 @@ impl Workspaces {
         self.git.owned()
     }
 
-    pub fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String> {
+    pub fn make(&self, workspace: &Key, plan: &Plan) -> Result<wire::MadeWorktree, String> {
         match self.maker(workspace.kind) {
             Some(maker) => maker.make(workspace, plan),
             None => Err(format!("this host makes no {:?} workspace", workspace.kind)),
@@ -220,10 +222,14 @@ pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
             folder,
         },
         WorkspaceJob::Owned => WorkspaceDone::Owned(backends.owned()),
-        WorkspaceJob::Make { workspace, plan } => WorkspaceDone::Made {
-            result: backends.make(&workspace, &plan),
-            workspace,
-        },
+        WorkspaceJob::Make { workspace, plan } => {
+            let made = backends.make(&workspace, &plan);
+            WorkspaceDone::Made {
+                workspace,
+                worktree: made.clone().unwrap_or_default(),
+                result: made.map(drop),
+            }
+        }
         WorkspaceJob::Delete { workspace, discard } => WorkspaceDone::Deleted {
             removal: backends.delete(&workspace, discard),
             workspace,
@@ -409,6 +415,11 @@ pub(crate) fn default_branch(repository: &Path) -> Option<String> {
                 || commit(repository, &format!("refs/remotes/origin/{name}")).is_some()
         })
         .map(str::to_owned)
+}
+
+/// The branch `folder` has checked out.
+fn checked_out(folder: &Path) -> Option<String> {
+    git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()
 }
 
 /// Deletes `branch` from the repository at `main` when it has no commits of

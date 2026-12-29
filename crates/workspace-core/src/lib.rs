@@ -32,6 +32,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub mod needs;
 #[cfg(test)]
 mod tests;
 

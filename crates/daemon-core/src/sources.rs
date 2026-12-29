@@ -2004,6 +2004,7 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
     row.experimental = agent.experimental.clone();
     row.review = agent.review.clone();
     row.approvals = agent.approvals.clone();
+    row.worktree = agent.worktree.clone();
     row
 }
 

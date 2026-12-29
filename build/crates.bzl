@@ -2081,6 +2081,7 @@ CRATES = {
     "workspace-core": {
         "version": "0.1.0",
         "deps": [
+            "//third-party/rust:glob",
             "//third-party/rust:serde"
         ],
         "when": {},

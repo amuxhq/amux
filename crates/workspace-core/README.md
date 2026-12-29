@@ -28,6 +28,12 @@ A restarted daemon starts a fresh core. It adds each member as it resolves
 the member's folder, and then sweeps the workspaces this host owns on disk:
 each one without a member is deleted, keeping its changes.
 
+`needs` is a rule beside the lifecycle: which of the files Git ignores a
+project needs to run, by the list it keeps or else its `.env` files, and which
+of them are not to be handed over unasked because they open production. A new
+worktree is given the first, and a person sharing files with their sandboxes is
+offered them.
+
 The core does no IO and reads no clock, and it has no step budget of its
 own: the daemon core composes it, runs it inside its own step and checks
 `Workspaces::check_invariants` at the end of that step. The model

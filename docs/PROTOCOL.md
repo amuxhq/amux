@@ -376,8 +376,9 @@ step is a card: a page to open, a code to type there, or a box to paste into.
 What may be kept of each sign-in, and why no more, is in
 [`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
 key pasted from the provider's own page and asks the provider whose it is
-before keeping it. `FindFiles` names the files a checkout has that Git does
-not and a sandbox is likely to need, each with why it starts unpicked if it
+before keeping it. `FindFiles` names the files a checkout has that Git ignores
+and the project needs, by [the rule new worktrees go
+by](WORKSPACES.md#ready-to-work-in), each with why it starts unpicked if it
 does, so that no app keeps a list of names. `FindFile` looks at any other the
 person names, and `ShareFiles` reads those they picked.
 

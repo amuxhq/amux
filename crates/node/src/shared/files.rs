@@ -7,6 +7,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use daemon_core::workspaces::needs::held_back;
 use prost::Message as _;
 use sandbox_guest::files::file_name;
 use sandbox_guest::scripts::{asked_for, is_tracked, submodule_of};
@@ -15,41 +16,14 @@ use wire::{ErrorCode, FindFilesResponse, FoundFile, SharedFile};
 
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::workspaces::needs::needed;
 
 /// The most offered: a repository with more is asking for something else.
 const MOST: usize = 50;
 
-/// The files offered, in any folder of a checkout, and why one starts
-/// unpicked. An agent reads all its sandbox holds, and a mistake with what
-/// opens production reaches real people. `.env.local` and `.env.test.local`
-/// are kinds of `.env`, and so for each name.
-const OFFERED: [(&str, &str); 3] = [
-    (".env", ""),
-    (".dev.vars", ""),
-    ("config/master.key", "Can open production credentials"),
-];
-
-/// Kinds that hold no values: they are in Git already, or belong there.
-const TEMPLATES: [&str; 5] = ["example", "sample", "template", "tpl", "dist"];
-const PRODUCTION: [&str; 2] = ["production", "prod"];
-const LOOKS_LIKE_PRODUCTION: &str = "Looks like production";
-
-/// Whether the file at `path` is worth offering, and why it starts unpicked.
-fn offered(path: &str) -> Option<&'static str> {
-    OFFERED.into_iter().find_map(|(name, because)| {
-        let (folders, kinds) = path.rsplit_once(name)?;
-        let named = folders.is_empty() || folders.ends_with('/');
-        let kinds = match kinds {
-            "" => "",
-            kinds => kinds.strip_prefix('.').filter(|it| !it.contains('/'))?,
-        };
-        let is = |names: &[&str]| kinds.split('.').any(|kind| names.contains(&kind));
-        (named && !is(&TEMPLATES)).then(|| match is(&PRODUCTION) {
-            true => LOOKS_LIKE_PRODUCTION,
-            false => because,
-        })
-    })
-}
+/// Opens what a repository keeps encrypted in Git, so it is offered whether
+/// the project says that it needs it or not.
+const MASTER_KEY: &str = "config/master.key";
 
 /// The paths of the files kept for the repository at `repository`.
 pub fn file_paths(list: &List, repository: &str) -> Vec<String> {
@@ -138,34 +112,24 @@ fn picked(root: &Path, path: &str) -> Result<FoundFile, wire::Error> {
     })
 }
 
-/// The files under `root` worth offering that Git does not have. Looks into no
-/// folder Git ignores: those are full of other people's packages.
+/// The files the checkout at `root` has that its sandboxes could start with:
+/// those a new worktree of it gets, but what looks like production starts
+/// unpicked.
 fn find(root: &Path) -> Vec<FoundFile> {
-    let listed = |args: &[&str]| {
-        let mut git = std::process::Command::new(git_facts::program());
-        git.arg("-C").arg(root).args(["ls-files", "-z", "--others"]);
-        let output = git.args(args).stdin(std::process::Stdio::null()).output();
-        let output = output.map(|output| output.stdout).unwrap_or_default();
-        String::from_utf8_lossy(&output).into_owned()
-    };
-    let ignored = listed(&["--ignored", "--exclude-standard", "--directory"]);
-    let untracked = listed(&["--exclude-standard"]);
-    let mut found: Vec<FoundFile> = [ignored, untracked]
-        .iter()
-        .flat_map(|paths| paths.split_terminator('\0'))
-        .filter_map(|path| Some((path, offered(path)?)))
-        .filter(|(path, _)| root.join(path).is_file())
-        // One picked from the start would have all the others refused with it.
-        .filter(|(path, _)| matches!(refuses(root, path), Ok(None)))
-        .map(|(path, because)| FoundFile {
-            path: path.to_owned(),
-            unpicked_because: because.to_owned(),
-        })
-        .collect();
-    found.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut found = needed(root).unwrap_or_default();
+    found.push(MASTER_KEY.to_owned());
+    found.sort();
     found.dedup();
+    found.retain(|path| {
+        // One picked from the start would have all the others refused with it.
+        root.join(path).is_file() && matches!(refuses(root, path), Ok(None))
+    });
     found.truncate(MOST);
-    found
+    let offered = |path: String| FoundFile {
+        unpicked_because: held_back(&path).unwrap_or_default().to_owned(),
+        path,
+    };
+    found.into_iter().map(offered).collect()
 }
 
 /// Refuses a repository no file can be kept for: `//` in a name is where the
@@ -286,30 +250,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn production_starts_unpicked_and_templates_are_not_offered() {
-        let opens = Some("Can open production credentials");
-        for (path, expected) in [
-            (".env", Some("")),
-            ("apps/web/.env.local", Some("")),
-            (".env.development.local", Some("")),
-            (".env.production", Some(LOOKS_LIKE_PRODUCTION)),
-            ("api/.env.prod.local", Some(LOOKS_LIKE_PRODUCTION)),
-            (".dev.vars", Some("")),
-            ("worker/.dev.vars.staging", Some("")),
-            (".dev.vars.production", Some(LOOKS_LIKE_PRODUCTION)),
-            ("config/master.key", opens),
-            ("shop/config/master.key", opens),
-            ("master.key", None),
-            ("myconfig/master.key", None),
-            (".env.example", None),
-            (".env.local.sample", None),
-            (".envrc", None),
-            ("env", None),
-            (".environment", None),
-            (".env/settings", None),
-        ] {
-            assert_eq!(offered(path), expected, "{path}");
-        }
+    fn a_file_is_named_by_its_path_inside_the_repository() {
         for path in [
             "",
             "/etc/passwd",

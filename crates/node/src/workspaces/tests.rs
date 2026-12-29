@@ -6,7 +6,7 @@ use std::process::Command;
 use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal, StartFrom};
 use uuid::Uuid;
 
-use super::Workspaces;
+use super::{Workspaces, needs};
 
 const HOST: Uuid = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
 const OTHER: Uuid = Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000);
@@ -624,4 +624,146 @@ fn a_change_saved_while_the_removal_waits_is_kept() {
         !backends.resolve(&planned.workspace.id).made_here,
         "a kept worktree is disowned"
     );
+}
+
+/// Makes the worktree `name` of the place's repository, and says where it is
+/// and what it got.
+fn made(place: &Place, name: &str) -> (PathBuf, wire::MadeWorktree) {
+    let backends = place.backends(HOST);
+    let from = StartFrom::Checkout;
+    let planned = backends.plan(&place.repo(), name, &from).unwrap();
+    let made = backends.make(&planned.workspace, &planned.plan).unwrap();
+    (PathBuf::from(planned.workspace.id), made)
+}
+
+fn put(tree: &Path, path: &str, text: &str) {
+    let at = tree.join(path);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(at, text).unwrap();
+}
+
+fn read(tree: &Path, path: &str) -> Option<String> {
+    std::fs::read_to_string(tree.join(path)).ok()
+}
+
+#[test]
+fn a_worktree_gets_the_env_files_of_its_checkout_and_keeps_its_own() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, ".gitignore", ".env*\nnode_modules/\n");
+    put(&repo, ".env.example", "PORT=\n");
+    run_git(&repo, &["add", "-f", ".gitignore", ".env.example"]);
+    run_git(&repo, &["commit", "-q", "-m", "app"]);
+    put(&repo, ".env.example", "PORT=changed\n");
+    put(&repo, ".env", "PORT=1\n");
+    put(&repo, "apps/web/.env.local", "KEY=1\n");
+    put(&repo, "node_modules/dep/.env", "theirs\n");
+
+    let (tree, got) = made(&place, "cart");
+    assert_eq!(got.from_branch, "main");
+    assert_eq!(got.copied, [".env", "apps/web/.env.local"]);
+    assert!(got.not_copied.is_empty(), "{got:?}");
+    assert_eq!(read(&tree, ".env").unwrap(), "PORT=1\n");
+    assert_eq!(read(&tree, "apps/web/.env.local").unwrap(), "KEY=1\n");
+    assert_eq!(read(&tree, ".env.example").unwrap(), "PORT=\n", "Git's");
+    assert_eq!(read(&tree, "node_modules/dep/.env"), None);
+
+    // What an agent does to its own stays there, and is known.
+    assert!(needs::changed(&tree).is_empty());
+    put(&tree, ".env", "PORT=2\n");
+    assert_eq!(needs::changed(&tree), [".env"]);
+    assert_eq!(read(&repo, ".env").unwrap(), "PORT=1\n");
+    // A worktree made from inside that one gets the checkout's.
+    let from = StartFrom::Checkout;
+    let backends = place.backends(HOST);
+    let next = backends.plan(&tree, "next", &from).unwrap();
+    backends.make(&next.workspace, &next.plan).unwrap();
+    assert_eq!(
+        read(Path::new(&next.workspace.id), ".env").unwrap(),
+        "PORT=1\n"
+    );
+}
+
+#[test]
+fn a_list_names_what_a_worktree_gets_folders_too() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, ".gitignore", ".env\n/certs/\n/data/\n");
+    let list = "certs/\ndata/seed.sql\nplain.txt\nREADME\n";
+    put(&repo, ".worktreeinclude", list);
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore"]);
+    put(&repo, ".env", "PORT=1\n");
+    put(&repo, "certs/dev/key.pem", "key\n");
+    put(&repo, "data/seed.sql", "seed\n");
+    put(&repo, "data/big.sql", "big\n");
+    // Listed, but Git does not ignore it.
+    put(&repo, "plain.txt", "mine\n");
+
+    let (tree, got) = made(&place, "cart");
+    assert_eq!(got.copied, ["certs/", "data/seed.sql"]);
+    assert!(got.not_copied.is_empty(), "{got:?}");
+    assert_eq!(read(&tree, "certs/dev/key.pem").unwrap(), "key\n");
+    assert_eq!(read(&tree, "data/seed.sql").unwrap(), "seed\n");
+    for path in [".env", "data/big.sql", "plain.txt"] {
+        assert_eq!(read(&tree, path), None, "{path}");
+    }
+}
+
+/// A file its branch has already stays, and what would be published by a
+/// commit there is taken back.
+#[test]
+fn a_worktree_says_which_files_it_could_not_get() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, "config/dev", "in Git\n");
+    run_git(&repo, &["add", "config"]);
+    run_git(&repo, &["commit", "-q", "-m", "config"]);
+    run_git(&repo, &["branch", "-m", "old"]);
+    run_git(&repo, &["switch", "-q", "-c", "main"]);
+    run_git(&repo, &["rm", "-q", "--cached", "config/dev"]);
+    put(&repo, ".gitignore", ".env*\nconfig/\n");
+    put(&repo, ".worktreeinclude", ".env*\nconfig/dev\n");
+    run_git(&repo, &["add", ".gitignore", ".worktreeinclude"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore them"]);
+    put(&repo, "config/dev", "the checkout's\n");
+    put(&repo, ".env", "PORT=1\n");
+
+    let from = StartFrom::Branch("old".to_owned());
+    let backends = place.backends(HOST);
+    let old = backends.plan(&repo, "from-old", &from).unwrap();
+    let got = backends.make(&old.workspace, &old.plan).unwrap();
+    let tree = PathBuf::from(old.workspace.id);
+    assert!(got.copied.is_empty(), "{got:?}");
+    let [refused] = &got.not_copied[..] else {
+        panic!("{got:?}");
+    };
+    assert_eq!(refused.path, ".env");
+    assert!(refused.why.starts_with("Git doesn’t ignore it"));
+    assert_eq!(read(&tree, ".env"), None);
+    assert_eq!(read(&tree, "config/dev").unwrap(), "in Git\n");
+    assert!(needs::changed(&tree).is_empty(), "Git has that one");
+    assert_eq!(run_git(&tree, &["status", "--porcelain"]), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_not_followed_into_a_worktree() {
+    let place = Place::new();
+    let repo = place.repo();
+    put(&repo, ".gitignore", ".env*\n");
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore"]);
+    put(&place.root, "shared.env", "PORT=1\n");
+    std::os::unix::fs::symlink(place.root.join("shared.env"), repo.join(".env")).unwrap();
+    put(&repo, ".env.local", "KEY=1\n");
+
+    let (tree, got) = made(&place, "cart");
+    assert_eq!(got.copied, [".env.local"]);
+    let [link] = &got.not_copied[..] else {
+        panic!("{got:?}");
+    };
+    assert_eq!((&link.path[..], &link.why[..]), (".env", "it’s a link"));
+    assert!(std::fs::symlink_metadata(tree.join(".env")).is_err());
+    assert_eq!(read(&place.root, "shared.env").unwrap(), "PORT=1\n");
 }

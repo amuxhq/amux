@@ -226,6 +226,10 @@ message PreviewDeleteResponse {
   optional uint32 own_commits = 3;
   // The working tree against HEAD, untracked files included.
   ChangeTotals uncommitted = 4;
+  // The ignored files the host copied into the worktree as it made it that
+  // are no longer what the repository's main checkout has. Git shows no
+  // change to one, and it goes with the worktree.
+  repeated string changed_copies = 5;
 }
 
 message DeleteAgentRequest {

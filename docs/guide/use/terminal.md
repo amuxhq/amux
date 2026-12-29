@@ -119,10 +119,11 @@ amux new claude --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
 `--worktree` starts the agent in a new worktree of the folder's repository, on
-a new branch named after it, and amux says where the worktree is. `--sandbox`
-starts it in a [sandbox](sandboxes.md) of that repository instead, so it needs
-its `--prompt` there and then, and `--on` says what the sandbox runs on. With
-either, `--branch` or `--pr` says what the work starts from, and amux asks first
+a new branch named after it. Once the worktree is made, amux says where it is
+and which [files Git ignores](agents-working-together.md#worktrees) it copied
+there from your checkout. `--sandbox` starts it in a [sandbox](sandboxes.md) of
+that repository instead, so it needs its `--prompt` there and then, and `--on`
+says what the sandbox runs on. With either, `--branch` or `--pr` says what the work starts from, and amux asks first
 about a pull request written by someone who can't push to the repository, or
 one it can't find. `--permission` and
 `--mode` take the agent program's own values: `--mode plan` starts it planning,

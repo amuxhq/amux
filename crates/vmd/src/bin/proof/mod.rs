@@ -5,11 +5,12 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use tonic::transport::{Channel, Endpoint};
+use wire::machine_admin_service_client::MachineAdminServiceClient;
 use wire::machine_service_client::MachineServiceClient;
 use wire::{
     CreateMachineRequest, DeleteMachineCopyRequest, DeleteMachineRequest, DescribeMachinesRequest,
     ListMachinesRequest, MachinePower, RunInMachineRequest, SandboxSize, SaveMachineCopyRequest,
-    StartMachineRequest, StopMachineRequest,
+    SleepMachinesRequest, StartMachineRequest, StopMachineRequest,
 };
 
 /// Older than every release, so that none of them is kept in its place.
@@ -90,6 +91,10 @@ pub async fn main() -> Result<()> {
         ["create", name, memory_gb, copy] => create(name, memory_gb.parse()?, Some(copy)).await,
         ["start", name] => start(name).await,
         ["stop", name] => stop(name).await,
+        ["sleep-all"] => {
+            root().sleep_machines(SleepMachinesRequest {}).await?;
+            Ok(())
+        }
         ["delete", name] => delete(name).await,
         ["run", name, script] => {
             let started = Instant::now();
@@ -122,18 +127,23 @@ pub async fn main() -> Result<()> {
     }
 }
 
-/// A connection made afresh for each call, as the service comes and goes.
 pub fn client() -> Client {
-    let channel = Endpoint::from_static("http://vmd").connect_with_connector_lazy(
-        tower::service_fn(|_| async {
-            // A Mac's is in the folder its sandboxes are in.
-            let socket = std::env::var("VMD_SOCKET");
-            tokio::net::UnixStream::connect(socket.as_deref().unwrap_or(vm_core::SOCKET))
-                .await
-                .map(hyper_util::rt::TokioIo::new)
-        }),
-    );
-    wire::machine_service_client(channel)
+    wire::machine_service_client(channel())
+}
+
+fn root() -> MachineAdminServiceClient<Channel> {
+    wire::machine_admin_service_client(channel())
+}
+
+/// A connection made afresh for each call, as the service comes and goes.
+fn channel() -> Channel {
+    Endpoint::from_static("http://vmd").connect_with_connector_lazy(tower::service_fn(|_| async {
+        // A Mac's is in the folder its sandboxes are in.
+        let socket = std::env::var("VMD_SOCKET");
+        tokio::net::UnixStream::connect(socket.as_deref().unwrap_or(vm_core::SOCKET))
+            .await
+            .map(hyper_util::rt::TokioIo::new)
+    }))
 }
 
 pub async fn create(name: &str, memory_gb: u32, copy: Option<&str>) -> Result<()> {

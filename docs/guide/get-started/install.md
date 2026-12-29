@@ -194,7 +194,9 @@ This stops the agents running on this device (it asks first), removes the
 login item, stops amux, deletes what the install put in `~/.amux/bin` (and
 the old builds updates kept there), and takes that folder off your `PATH`.
 Your agents' history stays, in case you install again; add `--delete-data`
-to remove that too.
+to remove that too. If this device has
+[sandboxes](../use/sandboxes.md#use-your-own-computer), that deletes them as well:
+it first says how many there are, and which have work that isn't pushed.
 
 On Windows a program can't be deleted while it runs, and `amux uninstall`
 is one, so it leaves itself behind as `amux.exe.old.1` (or the next free

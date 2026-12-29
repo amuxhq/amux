@@ -427,7 +427,7 @@ impl ProfileRuntime {
     }
 
     /// The sandbox `id`, from the list.
-    fn shared_sandbox(&self, id: HostId) -> Option<Sandbox> {
+    pub(crate) fn shared_sandbox(&self, id: HostId) -> Option<Sandbox> {
         self.shared().read(|list| sandbox(list, id))
     }
 

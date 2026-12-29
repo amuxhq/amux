@@ -100,6 +100,15 @@ impl Net {
             .is_some_and(|host| host.daemon.is_some() || host.running)
     }
 
+    /// Whether the daemon keeps its computer awake now.
+    pub fn keeps_awake(&self, name: &str) -> Result<bool, NetError> {
+        let host = self.hosts.get(name);
+        let host = host.ok_or_else(|| NetError::NoHost(name.to_owned()))?;
+        let daemon = host.daemon.as_ref();
+        let daemon = daemon.ok_or_else(|| NetError::Down(name.to_owned()))?;
+        Ok(daemon.lock().unwrap().keeps_awake())
+    }
+
     /// How a process host runs, or why `name` is not one.
     pub(super) fn process(&self, name: &str) -> Result<Option<&ProcessHost>, NetError> {
         Ok(self

@@ -175,7 +175,10 @@ fn swapped() -> Run {
         .out
         .iter()
         .find_map(|output| match output {
-            Output::Stop { daemon } => Some(*daemon),
+            Output::Stop {
+                daemon,
+                for_good: false,
+            } => Some(*daemon),
             _ => None,
         })
         .expect("the old daemon was stopped");
@@ -319,7 +322,8 @@ fn a_restart_the_daemon_asks_for_stops_it_and_starts_it_again_at_once() {
         ask: AskId(2),
         request: Request::Restart,
     });
-    assert!(out.contains(&Output::Stop { daemon }), "{out:?}");
+    let stop = |daemon, for_good| Output::Stop { daemon, for_good };
+    assert!(out.contains(&stop(daemon, false)), "{out:?}");
     assert_eq!(answers(&out), vec![RESTARTING]);
     let out = run.on(Input::DaemonExited { daemon, code: 0 });
     assert!(
@@ -341,7 +345,8 @@ fn a_restart_the_daemon_asks_for_stops_it_and_starts_it_again_at_once() {
     );
     // The supervisor stopping wins: a restart asked meanwhile starts nothing.
     let daemon = run.serves();
-    run.on(Input::Terminate);
+    let out = run.on(Input::Terminate);
+    assert!(out.contains(&stop(daemon, true)), "{out:?}");
     let out = run.on(Input::Asked {
         ask: AskId(3),
         request: Request::Restart,

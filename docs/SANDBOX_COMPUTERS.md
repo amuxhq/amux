@@ -180,6 +180,11 @@ through the computer's amux to it. `vmd` can't turn itself off,
 as it ends with its unit, so it has systemd run `amux setup sandboxes --off`
 from root's copy. That removes `state.json` first and all of the above after it.
 
+`amux uninstall --delete-data` does the same first, while there is an amux to
+ask. It says how many sandboxes go and which have work nobody else has, by the
+question every device asks before it deletes one, so those asleep are woken for
+it. It leaves what an administrator set up and says how they turn it off.
+
 When they are off, whoever turned them off, the computer marks its sandboxes
 deleted on the shared list and forgets their machines, which went too. The
 other devices drop their chats as for any deleted sandbox.
@@ -244,9 +249,36 @@ moved on corrupts it.
 | --- | --- | --- |
 | The service is killed or updated | Kept | Kept |
 | Sleep and wake | Kept | Kept |
-| The computer restarts while a machine is asleep | Kept, if the kernel, Firecracker and processor are the same | Kept |
+| The computer restarts, with the machine asleep or put to sleep on the way down | Kept, if the kernel, Firecracker and processor are the same | Kept |
 | The computer loses power while a machine is awake | Start again | As after a power cut on any computer: what was synced |
 | Memory can't be saved or loaded | Start again | Kept |
+
+## When amux or the computer stops
+
+| What happens | Its sandboxes |
+| --- | --- |
+| amux is updated, started again by itself, or crashes | Run on |
+| Somebody stops amux | Are put to sleep, then amux ends |
+| The computer shuts down or restarts | Are put to sleep, as far as time allows |
+
+What an awake sandbox does is lost with the computer it is on, and nobody
+reaches it while amux there is stopped. So the last thing a daemon does that is
+stopped for good is to ask `vmd` to put all to sleep (`MachineAdminService.SleepMachines`).
+Its supervisor tells it which of the two a stop is
+([Activation](SUPERVISOR.md#activation)). It waits 20 seconds at most, so that
+the supervisor doesn't end it first; `vmd` goes on with what is left. A machine
+that was stopped for want of memory sleeps on then, in whatever room the others
+leave.
+
+A computer that goes down stops its units in the reverse of the order they are
+in. Each machine's unit is ordered before `amux-vmd.service`, so the service is
+stopped first, sees by `systemctl is-system-running` that this is no restart of
+its own, and has 60 seconds to put the machines to sleep. It ends their
+processes itself then, as `systemctl stop` would wait for the service to have
+ended.
+
+Put to sleep this way, a machine is saved as it stands, so a key in use at that
+moment is in its memory file, as with a full disk (below).
 
 ## Limits
 
@@ -314,6 +346,11 @@ Each machine has a link of its own to the computer and a private address. It
 reaches the internet and nothing else: not the network the computer is on, not
 another machine, and of the computer only what the next section says. Names are resolved by the computer's own
 resolver, through an address on the machine's link.
+
+A laptop is taken to another network, and a firewall that starts again takes the
+rules of other programs away with its own. So each minute `vmd` looks at which
+resolver the computer uses and at every rule that names its machines, and sets them
+again where either isn't as it left it.
 
 ## The line to the computer's amux
 

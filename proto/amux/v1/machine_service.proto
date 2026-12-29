@@ -41,6 +41,10 @@ service MachineService {
 // What only the computer's own daemon asks of whatever holds the machines, on
 // the same local socket. None of it is passed on from anywhere else.
 service MachineAdminService {
+  // Puts every machine to sleep, for a computer or an amux that is about to
+  // stop, and answers once none is on its way there. They are not waited for
+  // to give back memory first, so more of it is written.
+  rpc SleepMachines(SleepMachinesRequest) returns (SleepMachinesResponse);
   rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
   // Ends the service and removes every machine, with all that was installed
   // for them. Answered once that is under way. This and SetMachineLimits are
@@ -175,6 +179,10 @@ message StopMachineRequest {
 }
 
 message StopMachineResponse {}
+
+message SleepMachinesRequest {}
+
+message SleepMachinesResponse {}
 
 message HoldMachineRequest {
   string name = 1;

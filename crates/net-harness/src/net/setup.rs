@@ -529,10 +529,9 @@ impl Net {
         Ok(self.ack(format!("{a} no longer trusts {b}")))
     }
 
-    /// Takes a host's daemon down: `clean` shuts it down, otherwise it
-    /// crashes. Its links drop as its sockets would, and this returns once
-    /// nothing of that run is left in the process.
-    pub(super) async fn take_down(&mut self, name: &str, clean: bool) -> Result<(), NetError> {
+    /// Takes a host's daemon down. Its links drop as its sockets would, and
+    /// this returns once nothing of that run is left in the process.
+    pub(super) async fn take_down(&mut self, name: &str, how: Down) -> Result<(), NetError> {
         let host = self
             .hosts
             .get_mut(name)
@@ -567,11 +566,15 @@ impl Net {
         let runs: Vec<Weak<ProfileRuntime>> =
             daemon.profiles().iter().map(Arc::downgrade).collect();
         let closes: Vec<_> = daemon.profiles().iter().map(|run| run.closed()).collect();
-        if clean {
+        if how != Down::Crash {
             let host_id = host.info.host_id;
-            let stop = daemon
-                .shutdown()
-                .instrument(crate::link_log::stopping(host_id));
+            let stop = async {
+                match how {
+                    Down::Stop => daemon.stop_for_good().await,
+                    _ => daemon.shutdown().await,
+                }
+            };
+            let stop = stop.instrument(crate::link_log::stopping(host_id));
             tokio::time::timeout(PATIENCE, stop)
                 .await
                 .map_err(|_| Stuck::Deadline {

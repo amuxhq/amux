@@ -149,3 +149,6 @@ service ([Updates and channels](updates.md)).
 while for amux to come back, five minutes by default. If amux isn't back by
 then, the agent finishes the turn it's on and exits, and you can resume it
 later from where it stopped ([How amux works](../understand/how-amux-works.md)).
+
+[Sandboxes](sandboxes.md#use-your-own-computer) on the server go to sleep first,
+and wake when you next write to them. An update of amux leaves them running.

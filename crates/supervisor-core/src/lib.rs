@@ -192,9 +192,10 @@ pub enum Output {
     Go {
         daemon: DaemonId,
     },
-    /// Ask the daemon to stop.
+    /// Ask the daemon to stop, and say whether no other takes its place.
     Stop {
         daemon: DaemonId,
+        for_good: bool,
     },
     Kill {
         daemon: DaemonId,
@@ -927,8 +928,9 @@ impl Supervisor {
             });
         }
         let deadline = self.now_ms.saturating_add(self.params.stop_deadline_ms);
+        let for_good = then == Then::Exit;
         running.phase = Phase::Stopping { deadline, then };
-        out.push(Output::Stop { daemon });
+        out.push(Output::Stop { daemon, for_good });
         out.push(Output::ArmTimer {
             id: TimerId::StopDeadline,
             at_ms: deadline,

@@ -116,6 +116,8 @@ reach any of your computers.
 - **When amux on the computer updates,** its sandboxes get the new version too, and
   those awake stay awake. If you switch that amux between stable and nightly, run
   `amux setup sandboxes` there once.
+- **When you stop amux there, or shut the computer down,** its sandboxes go to
+  sleep first. They wake when you next write to them.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
   the computer and their chats, after asking. Unpairing the computer doesn't: your
   sandboxes stay on it.

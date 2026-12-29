@@ -119,6 +119,11 @@ pub trait Host: Send + Sync {
     fn before_save(&self, machine: &Machine, memory: &Path) -> Result<()>;
     fn network_is_open(&self, machine: &Machine) -> bool;
     fn set_network(&self, machine: &Machine, open: bool) -> Result<()>;
+    /// Sets again what machines need of the computer's own network, where that
+    /// changed. Asked every minute.
+    fn keep_network(&self) -> Result<()> {
+        Ok(())
+    }
     /// Removes what the machine has here outside its folder.
     fn forget(&self, machine: &Machine);
     /// Gives a file to whom the machines' processes run as, and to nobody
@@ -643,6 +648,7 @@ mod tests {
                     firecracker: PathBuf::new(),
                     machines: PathBuf::new(),
                     user: (0, 0),
+                    net: Default::default(),
                 }),
             }
         }

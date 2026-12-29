@@ -19915,6 +19915,30 @@ impl ::prost::Name for StopMachineResponse {
         "type.googleapis.com/amux.v1.StopMachineResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepMachinesRequest {}
+impl ::prost::Name for SleepMachinesRequest {
+    const NAME: &'static str = "SleepMachinesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepMachinesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepMachinesRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepMachinesResponse {}
+impl ::prost::Name for SleepMachinesResponse {
+    const NAME: &'static str = "SleepMachinesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepMachinesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepMachinesResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HoldMachineRequest {
     #[prost(string, tag = "1")]
@@ -21221,6 +21245,33 @@ pub mod machine_admin_service_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
+        /// Puts every machine to sleep, for a computer or an amux that is about to
+        /// stop, and answers once none is on its way there. They are not waited for
+        /// to give back memory first, so more of it is written.
+        pub async fn sleep_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SleepMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SleepMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineAdminService/SleepMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.MachineAdminService", "SleepMachines"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn set_machine_limits(
             &mut self,
             request: impl tonic::IntoRequest<super::SetMachineLimitsRequest>,
@@ -21326,6 +21377,16 @@ pub mod machine_admin_service_server {
     /// Generated trait containing gRPC methods that should be implemented for use with MachineAdminServiceServer.
     #[async_trait]
     pub trait MachineAdminService: std::marker::Send + std::marker::Sync + 'static {
+        /// Puts every machine to sleep, for a computer or an amux that is about to
+        /// stop, and answers once none is on its way there. They are not waited for
+        /// to give back memory first, so more of it is written.
+        async fn sleep_machines(
+            &self,
+            request: tonic::Request<super::SleepMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SleepMachinesResponse>,
+            tonic::Status,
+        >;
         async fn set_machine_limits(
             &self,
             request: tonic::Request<super::SetMachineLimitsRequest>,
@@ -21432,6 +21493,52 @@ pub mod machine_admin_service_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
+                "/amux.v1.MachineAdminService/SleepMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct SleepMachinesSvc<T: MachineAdminService>(pub Arc<T>);
+                    impl<
+                        T: MachineAdminService,
+                    > tonic::server::UnaryService<super::SleepMachinesRequest>
+                    for SleepMachinesSvc<T> {
+                        type Response = super::SleepMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SleepMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineAdminService>::sleep_machines(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SleepMachinesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.MachineAdminService/SetMachineLimits" => {
                     #[allow(non_camel_case_types)]
                     struct SetMachineLimitsSvc<T: MachineAdminService>(pub Arc<T>);

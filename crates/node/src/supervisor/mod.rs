@@ -619,10 +619,10 @@ impl Driver {
                         Err(error) => tracing::warn!(%error, "could not tell the daemon go"),
                     }
                 }
-                Output::Stop { daemon } => {
+                Output::Stop { daemon, for_good } => {
                     if let Some(child) = self.daemons.get_mut(&daemon) {
                         tracing::info!(pid = child.pid, "stopping the daemon");
-                        child.ask_to_stop();
+                        child.ask_to_stop(for_good);
                     }
                 }
                 Output::Kill { daemon } => {

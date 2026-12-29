@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
@@ -177,6 +178,8 @@ impl Place {
         let unit = format!("--unit={}", self.unit());
         let slice = format!("--slice={SLICE}");
         let user = format!("--property=User={VM_USER}");
+        // As the computer goes down, the service puts it to sleep first.
+        let after = format!("--property=Before={}", setup::SERVICE);
         let hidden = format!("--property=TemporaryFileSystem={}", machines.display());
         let own = format!("--property=BindPaths={}", dir.display());
         let mut all = vec![
@@ -185,6 +188,7 @@ impl Place {
             "--service-type=exec",
             &unit,
             &slice,
+            &after,
             &user,
             "--property=SupplementaryGroups=kvm",
             "--property=KillSignal=SIGKILL",
@@ -211,7 +215,13 @@ impl Place {
 
     /// Ends the process, as pulling the plug would.
     pub fn end(self) -> Result<()> {
-        let _ = command("systemctl", &["stop", &self.unit()]);
+        // As the computer goes down, stopping it would wait for this service to
+        // have ended.
+        let how: &[&str] = match is_going_down() {
+            true => &["kill", "--signal=KILL"],
+            false => &["stop"],
+        };
+        let _ = command("systemctl", &[how, &[&*self.unit()]].concat());
         let started = Instant::now();
         while self.is_alive() {
             if started.elapsed() > Duration::from_secs(30) {
@@ -300,15 +310,41 @@ pub fn fingerprint(firecracker: &str) -> Result<String> {
     Ok(found)
 }
 
-/// Lets machines out to the internet and nowhere else: not to this computer,
-/// not to the network it is on, and not to each other. The computer may reach
-/// them.
-pub fn set_rules(network: [u8; 2]) -> Result<()> {
-    fs::write("/proc/sys/net/ipv4/ip_forward", "1")?;
+/// Whether the computer is being shut down or started again.
+pub fn is_going_down() -> bool {
+    let said = Command::new("systemctl").arg("is-system-running").output();
+    // It fails with every answer but one.
+    said.is_ok_and(|said| said.stdout.trim_ascii() == b"stopping")
+}
+
+const FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
+
+/// The name server machines ask, by what the computer itself uses now.
+fn resolver_now() -> String {
     let resolvers = ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"]
         .iter()
-        .find_map(|path| fs::read_to_string(path).ok())
-        .unwrap_or_default();
+        .find_map(|path| fs::read_to_string(path).ok());
+    resolver(&resolvers.unwrap_or_default())
+}
+
+/// What the computer lets machines do now: every rule that names them, whichever
+/// firewall has it, and whether it passes anything on at all. Whatever starts a
+/// firewall anew takes other programs' rules away with its own.
+fn rules_now() -> String {
+    let nft = command("nft", &["--stateless", "list", "ruleset"]);
+    let iptables = command("iptables", &["-w", "-S", "FORWARD"]);
+    let forwards = fs::read_to_string(FORWARD);
+    let all = [nft.unwrap_or_default(), iptables.unwrap_or_default()].concat();
+    let theirs = all.lines().filter(|line| line.contains(TAP));
+    let theirs: Vec<&str> = theirs.map(str::trim).collect();
+    format!("{}{}", forwards.unwrap_or_default(), theirs.join("\n"))
+}
+
+/// Lets machines out to the internet and nowhere else: not to this computer,
+/// not to the network it is on, and not to each other. The computer may reach
+/// them. Names they ask `resolver` for.
+fn set_rules(network: [u8; 2], resolver: &str) -> Result<()> {
+    fs::write(FORWARD, "1")?;
     let mut nft = Command::new("nft")
         .args(["-f", "-"])
         .stdin(Stdio::piped())
@@ -317,7 +353,7 @@ pub fn set_rules(network: [u8; 2]) -> Result<()> {
         .context("nft could not be run")?;
     std::io::Write::write_all(
         &mut nft.stdin.take().context("no pipe")?,
-        rules(network, &resolver(&resolvers)).as_bytes(),
+        rules(network, resolver).as_bytes(),
     )?;
     let output = nft.wait_with_output()?;
     if !output.status.success() {
@@ -415,6 +451,34 @@ pub struct Computer {
     pub machines: PathBuf,
     /// Firecracker's user and group.
     pub user: (u32, u32),
+    pub net: Mutex<Net>,
+}
+
+/// What machines were last given of the computer's network.
+#[derive(Default)]
+pub struct Net {
+    resolver: String,
+    /// The rules there were once theirs were set.
+    rules: String,
+}
+
+impl Net {
+    /// Sets what machines need of the computer's network, unless it is as this
+    /// last left it: a laptop is taken to another network, and other programs
+    /// set the firewall up anew.
+    fn keep(&mut self, network: [u8; 2]) -> Result<()> {
+        let resolver = resolver_now();
+        if self.resolver == resolver && self.rules == rules_now() {
+            return Ok(());
+        }
+        set_rules(network, &resolver)?;
+        tracing::info!(resolver, "set the machines' network");
+        *self = Net {
+            resolver,
+            rules: rules_now(),
+        };
+        Ok(())
+    }
 }
 
 impl Computer {
@@ -426,13 +490,15 @@ impl Computer {
         set_mode(store, 0o711)?;
         set_mode(&machines, 0o711)?;
         set_of_slice(&["CPUWeight=20"])?;
-        set_rules(network)?;
+        let mut net = Net::default();
+        net.keep(network)?;
         let id = |flag| command("id", &[flag, VM_USER]);
         Ok(Computer {
             network,
             firecracker: firecracker(),
             machines,
             user: (id("-u")?.trim().parse()?, id("-g")?.trim().parse()?),
+            net: Mutex::new(net),
         })
     }
 
@@ -510,6 +576,11 @@ impl Host for Computer {
     fn hand_over(&self, path: &Path) -> io::Result<()> {
         set_mode(path, if path.is_dir() { 0o700 } else { 0o600 })?;
         std::os::unix::fs::chown(path, Some(self.user.0), Some(self.user.1))
+    }
+
+    fn keep_network(&self) -> Result<()> {
+        let mut net = self.net.lock().unwrap_or_else(PoisonError::into_inner);
+        net.keep(self.network)
     }
 
     fn free_memory(&self) -> Result<(u64, Pressure)> {

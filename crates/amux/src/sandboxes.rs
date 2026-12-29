@@ -7,9 +7,15 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use client::EventStream;
+use futures_util::StreamExt as _;
 use node::held_here::Account;
 use vm_core::{Amounts, Root};
+use wire::inventory_event::Of;
+use wire::sandboxes_on_host::Standing;
+use wire::{InventoryEvent, SandboxesOnHost};
 
+pub mod leaving;
 mod this_mac;
 
 #[derive(Debug, clap::Args)]
@@ -290,5 +296,25 @@ fn turn_off(yes: bool) -> Result<()> {
     confirm(vmd::sandboxes(), yes)?;
     vmd::turn_off()?;
     println!("✓ Sandboxes are off, and everything they had on this computer is gone.");
+    Ok(())
+}
+
+/// How the computer `me` stands with sandboxes, the next time its entry says so.
+async fn next(news: &mut EventStream<InventoryEvent>, me: &[u8]) -> Result<SandboxesOnHost> {
+    while let Some(event) = news.next().await {
+        if let Some(Of::Host(host)) = event?.of
+            && host.host_id() == me
+            && let Some(stands) = host.sandboxes
+        {
+            return Ok(stands);
+        }
+    }
+    bail!("the amux daemon went away")
+}
+
+/// Waits until amux says of the computer `me` that its sandboxes are off.
+async fn is_off(client: &client::Client, me: &[u8]) -> Result<()> {
+    let mut news = client.inventory().subscribe().await?;
+    while matches!(next(&mut news, me).await?.standing, Some(Standing::Held(_))) {}
     Ok(())
 }

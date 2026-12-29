@@ -78,6 +78,10 @@ struct Engine {
 /// machine's alone, and works in its folder: the sockets there may have
 /// longer paths than sockets can.
 pub fn serve(folder: &Path, first: First) -> Result<()> {
+    // A Mac that shuts down asks every program to end, some seconds before it
+    // ends them. In those the machine is put to sleep by whoever holds it.
+    // SAFETY: this changes what happens on a signal, and runs nothing then.
+    unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
     let folder = folder.canonicalize()?;
     std::env::set_current_dir(&folder)?;
     // For whoever has to end it, before it can do anything.

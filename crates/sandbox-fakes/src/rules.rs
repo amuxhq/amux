@@ -250,6 +250,11 @@ impl Rules {
         self.faults.push_back((verb, fault));
     }
 
+    /// Whether every call that is `verb` and was to go wrong was made.
+    pub fn went_wrong(&self, verb: Verb) -> bool {
+        self.faults.iter().all(|(of, _)| *of != verb)
+    }
+
     /// So many may be awake at once from now on.
     pub fn allows(&mut self, most_awake: usize) {
         self.traits.most_awake = most_awake;

@@ -142,11 +142,6 @@ impl<'a> Known<'a> {
         chats.peek().is_some() && chats.all(|chat| chat.filing() == Filing::Closed)
     }
 
-    fn chats_in(self, sandbox: &'a [u8]) -> impl Iterator<Item = &'a wire::Agent> {
-        let roots = self.fleet.into_iter().flat_map(|fleet| fleet.roots());
-        roots.filter(move |chat| chat.host_id == sandbox)
-    }
-
     /// Since when nothing goes on there, or its person is done with it, where
     /// that is known.
     fn since(self, sandbox: &SandboxStatus) -> Option<i64> {

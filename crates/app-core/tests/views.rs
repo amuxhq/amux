@@ -555,6 +555,34 @@ fn a_settled_child_is_not_counted_in_its_family() {
     );
 }
 
+/// Nobody but the person sees to work they asked for that never began. One an
+/// agent asked for is that agent's.
+#[test]
+fn an_agent_that_could_not_start_needs_whoever_started_it() {
+    let failed = |id: &str, parent: Option<&str>| {
+        let mut agent = fleet_entry("a", id, Phase::Idle, parent, 60);
+        agent.lifecycle = wire::Lifecycle::Exited as i32;
+        let words = Some("There is no branch nope".to_owned());
+        let end = wire::IncarnationEnd::new(wire::ExitCause::CouldNotStart, words);
+        agent.exit = Some(end);
+        listed(agent)
+    };
+    let mut fleet = FleetState::new();
+    for msg in [
+        fleet_row("a", "parent", Phase::Idle, None, 100),
+        failed("child", Some("parent")),
+        failed("alone", None),
+    ] {
+        fleet.update(msg);
+    }
+    let view = fleet_view(&fleet, b"a", &|_| true);
+    let expected = [
+        (SectionKind::NeedsYou, "alone".to_owned()),
+        (SectionKind::Live, "parent".to_owned()),
+    ];
+    assert_eq!(home(&view), expected);
+}
+
 /// A parent's overview lists first the children that wait on the person, and
 /// last those it has nothing more to wait for.
 #[test]

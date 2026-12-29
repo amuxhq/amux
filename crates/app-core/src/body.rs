@@ -945,7 +945,12 @@ impl Body {
         let all = asked::all_typed(self.accounts.current()?, told);
         let place = all.into_iter().next()?;
         let asks = self.typed.get(&place)?.view(&place, self.questions, told)?;
-        Some(Typed { place, asks })
+        let elsewhere = asked::allowed_elsewhere(&place, told)?;
+        Some(Typed {
+            place,
+            asks,
+            elsewhere,
+        })
     }
 
     /// Tells each list what the chats held have waiting to be sent, which it

@@ -503,6 +503,10 @@ impl Sandboxes {
             Over::Personal => false,
             Over::Repository(address) => is_gone(address),
         });
+        if matches!(self.over, Some(Over::Repository(_))) {
+            // It says how long each has been asleep.
+            cx.wake(cx.now + 60_000);
+        }
         let changed = |personal: &Personal| personal.instructions.is_changed();
         if !self.is_on_personal() && !self.personal.as_ref().is_some_and(changed) {
             self.personal = None;

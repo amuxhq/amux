@@ -112,10 +112,10 @@ A Mac or PC tells you with a notification when amux is open there but its window
 isn't in front, or shows another of your profiles: "A command on atlas needs
 your Fly key", with the command. Click it to see the card.
 
-The terminal says which of your devices can allow it, and then which did. It
-works on a computer you haven't said is yours: the names go to your devices, and
-the one where you allow it finds the key. If no secret has that name, paste the
-key on the card.
+The terminal says which of your devices can allow it in the amux app, and then
+which did. It works on a computer you haven't said is yours: the names go to
+your devices, and the one where you allow it finds the key. If no secret has
+that name, the card in the app has a field to paste the key in.
 
 amux can't tell who typed a command, so allow it only if you just ran it. It
 waits for as long as the terminal does: **⌃C** takes the card back. Nothing hides

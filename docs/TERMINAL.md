@@ -263,6 +263,7 @@ knows. It lists no sandbox, since each has its chat. What is asked about them (a
 whether to disconnect) takes the whole window: the keys begin in its field, or on its first button, or on the way out
 where the first loses something for good, and a key's letters show as dots. What went wrong with a chat's own sandbox
 stands over its message box, and what is wrong with all of them over the list on home, each reached with Tab.
+Coming back to this page, or to any other that is a list of rows, is coming back to the row that was left.
 
 ### Secrets
 

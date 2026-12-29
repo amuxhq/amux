@@ -271,6 +271,27 @@ fn a_new_sandboxs_chat_has_the_persons_message_and_what_is_happening() {
     assert!(text.contains("Starting the sandbox"), "{text}");
 }
 
+/// Escape goes back to where the person was, not to the top.
+#[test]
+fn a_page_come_back_to_is_on_the_row_it_was_left_on() {
+    let mut seen = boxed(Sandboxes::in_use);
+    seen.press('w');
+    walk_to(&mut seen, "enter edit");
+    let row = |seen: &mut Seen| {
+        let text = seen.text();
+        let row = text.lines().find(|line| line.contains('›'));
+        row.expect("a row is walked to").to_owned()
+    };
+    let was = row(&mut seen);
+    seen.code(KeyCode::Enter);
+    assert!(seen.shows("PORT=3000"));
+    seen.code(KeyCode::Esc);
+    assert_eq!(row(&mut seen), was, "after what opened from it");
+    seen.code(KeyCode::Esc);
+    seen.press('w');
+    assert_eq!(row(&mut seen), was, "after home");
+}
+
 /// The keys in a shared file are dots but on the line the person is on, and
 /// what they write is what amux keeps.
 #[test]

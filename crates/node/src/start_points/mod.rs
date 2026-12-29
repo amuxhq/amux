@@ -155,9 +155,12 @@ impl ProfileRuntime {
         of: Of,
     ) -> Result<EventStream<ListStartPointsResponse>, wire::Error> {
         let (root, repository) = match of {
-            Of::Folder(folder) => os::task::aside(move || worked_in(&folder))
-                .await
-                .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??,
+            Of::Folder(folder) => {
+                self.asked_about(Path::new(&folder));
+                os::task::aside(move || worked_in(&folder))
+                    .await
+                    .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??
+            }
             Of::Repository(repository) => {
                 let repository = remote_identity(&repository);
                 (self.checkout_of(&repository), Some(repository))

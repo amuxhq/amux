@@ -7,7 +7,7 @@ use app_core::kit::{ChatId, Effect, FileBytes, HostNews, Input, Kind};
 use app_core::message::{MessageAct, NotAttachedWhy, Picked};
 use app_core::new_agent::{
     AgentChoice, DeviceChoice, FolderGroupOf, FoldersAct, FoldersView, Manner, NewAgentAct,
-    NewAgentView, Offered, PlaceRow, RunsIn, UnsureStart, WhyNot,
+    NewAgentView, Offered, PlaceRow, RunsIn, StartPoint, UnsureStart, WhyNot,
 };
 use app_core::{Act, ChatPane, FieldId, NewAgentPick, Offer, Page, RowKind, Why};
 use app_desk::{Beside, DeskConfig, DeskCore, DeskIntent, PickerAct, PickerRow, PickerWay, Rail};
@@ -1236,6 +1236,58 @@ fn nothing_starts_where_the_workspace_could_not_be_made() {
     assert_eq!(desk.page().place, RunsIn::NewWorktree);
     assert_eq!(desk.written(), "fix the login");
     assert_eq!(desk.started(), []);
+}
+
+/// Its device makes it at once, and finds only then that there is no such
+/// branch: that is no more a start than one it refused.
+#[test]
+fn one_that_ends_before_it_was_at_work_is_back_on_the_page_with_all_that_was_written() {
+    let mut desk = two_devices();
+    desk.laptop.repo("shop");
+    desk.laptop
+        .git("shop", &["remote", "add", "origin", "/nowhere/shop.git"]);
+    desk.w.advance(1_000);
+    desk.laptop.agent_in("shop-first", "~/shop");
+    desk.w.settle();
+    desk.take("shop");
+    let before = desk.agent_rows().len();
+    desk.act(NewAgentAct::RunIn(RunsIn::NewWorktree));
+    desk.act(NewAgentAct::StartFrom(StartPoint::Branch("nope".into())));
+    desk.write("fix the login ");
+    desk.attach_notes();
+    desk.press_start();
+    desk.w.settle();
+
+    assert_eq!((desk.chat(), desk.agent_rows().len()), (None, before));
+    assert!(desk.written().starts_with("fix the login"));
+    assert_eq!(desk.page().chips.len(), 1);
+    let said = desk.page().notice.clone().expect("it says why");
+    assert!(said.title.contains("no branch nope"), "{said:?}");
+    assert_eq!(desk.page().why, None, "said once");
+    desk.press(&said.buttons[0].act);
+    assert!(desk.page().start_from.as_ref().unwrap().open);
+    desk.act(NewAgentAct::StartFrom(StartPoint::Usual));
+    desk.press_start();
+    desk.w.settle();
+    assert_eq!(desk.agent_rows().len(), before + 1);
+    assert_eq!(desk.files_of(&desk.only()), 1);
+}
+
+/// What it asked of is not on its device's list: it looks, and knows it from
+/// then on.
+#[test]
+fn a_folder_nobody_worked_in_yet_is_of_its_repository_all_the_same() {
+    let mut desk = two_devices();
+    desk.laptop.repo("fresh");
+    let fresh = desk.laptop.home().join("fresh");
+    desk.act(NewAgentAct::InFolder {
+        device: ByteKey(desk.laptop.host_id()),
+        path: fresh.to_str().unwrap().to_owned(),
+        in_repository: None,
+    });
+    let page = desk.page();
+    assert!(page.folder.as_ref().unwrap().mark.is_some());
+    assert!(page.places.iter().any(|at| at.place == RunsIn::NewWorktree));
 }
 
 // --- keeping what was written --------------------------------------------------

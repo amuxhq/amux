@@ -212,6 +212,10 @@ impl HostSettings {
     ) -> Result<Option<InstallationConfig>, SettingsError> {
         let home = self.home();
         let path = repository(path, home)?;
+        // One that went can still be taken off.
+        if pinned && !Path::new(&path).is_dir() {
+            return Err(SettingsError::Invalid(format!("there is no folder {path}")));
+        }
         // Made of the list as the file holds it under the write's lock, not
         // as last polled: a pin made at the same moment, or a hand edit the
         // poll has not seen, would otherwise be written over.

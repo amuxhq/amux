@@ -37,6 +37,8 @@ pub struct Typed {
     /// Stands for it where an agent's chat would, which its acts name.
     pub place: ChatId,
     pub asks: AsksView,
+    /// Where it can be allowed, for an app that opens no secret.
+    pub elsewhere: String,
 }
 
 /// One press of the person's. A saved key is named here and never held: the

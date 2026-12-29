@@ -531,6 +531,20 @@ fn snake_case_identifiers_keep_their_underscores() {
 }
 
 #[test]
+fn a_sum_keeps_its_stars() {
+    for (source, shown) in [
+        ("use 1700*1024*1024 bytes", "use 1700*1024*1024 bytes"),
+        ("2**10 or 2**20", "2**10 or 2**20"),
+        ("`3*4*5` is 3*4*5", "3*4*5 is 3*4*5"),
+        ("https://x.dev/1*2*3", "https://x.dev/1*2*3"),
+        ("*2*3*", "2*3"),
+        ("1700_1024_1024", "1700_1024_1024"),
+    ] {
+        assert_eq!(text(paragraph(&blocks(source)[0])), shown);
+    }
+}
+
+#[test]
 fn a_link_keeps_its_text_and_its_destination() {
     let parsed = blocks("see [the spec](https://example.com)");
     assert_eq!(

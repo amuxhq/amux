@@ -129,6 +129,8 @@ pub enum Why {
     /// The branch is only on this device, and a sandbox clones what was
     /// pushed.
     NotPushed,
+    /// The repository has no branch of that name.
+    NoSuchBranch,
     /// What goes with a first sandbox is still being looked for.
     StillLooking,
     /// The provider cannot start one just now, as said beside it.

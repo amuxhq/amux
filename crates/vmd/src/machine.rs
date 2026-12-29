@@ -153,7 +153,7 @@ pub trait Host: Send + Sync {
         &'a self,
         images: &'a Path,
         name: &'a str,
-        downloaded: &'a (dyn Fn(Option<u32>) + Send + Sync),
+        downloaded: &'a (dyn Fn(u32) + Send + Sync),
     ) -> BoxFuture<'a, Result<PathBuf>>;
     /// The disk in `tools` with the newest amux and agents for machines that
     /// start from `image`, made unless it is there.

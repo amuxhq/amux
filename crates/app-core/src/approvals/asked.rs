@@ -6,7 +6,7 @@ use wire::{ApprovalRequest, RequestEffect, RunCommand, SavedSecret, UseWebsite, 
 use super::words;
 use crate::AgentKey;
 use crate::kit::{ChatId, Have, ProfileId, Told};
-use crate::secrets::once::{About, about, opened_by};
+use crate::secrets::once::{About, about, allow_it, opened_by};
 use crate::secrets::opens_here;
 
 /// What one card asks: every request that waits for one site with the same
@@ -158,12 +158,7 @@ pub(crate) fn typed_notices(
     told.fleet(profile).newest()?;
     let notice = |place: ChatId| {
         let (device, request) = typed(&place, told)?;
-        let mut names: Vec<String> = Vec::new();
-        for one in &request.secrets {
-            if !names.contains(&one.name) {
-                names.push(one.name.clone());
-            }
-        }
+        let names: Vec<_> = names(request).into_iter().map(str::to_owned).collect();
         let title = words::typed_needs(&device, &names);
         let command = match request.wants.as_ref()? {
             Wants::Run(run) => words::command(run),
@@ -187,6 +182,24 @@ pub(crate) fn typed<'a>(place: &ChatId, told: &'a Told) -> Option<(String, &'a A
     let mut asked = host.approvals.iter();
     let request = asked.find(|one| one.request_id == place.agent.agent)?;
     Some((fleet.device_name(host), request))
+}
+
+/// Where the command typed at `place` can be allowed, in words.
+pub(crate) fn allowed_elsewhere(place: &ChatId, told: &Told) -> Option<String> {
+    let (_, request) = typed(place, told)?;
+    let said = told.secrets(&place.profile).newest();
+    Some(allow_it(said, &names(request)))
+}
+
+/// The secrets it asks for, each once.
+fn names(request: &ApprovalRequest) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for one in &request.secrets {
+        if !names.contains(&&*one.name) {
+            names.push(&one.name);
+        }
+    }
+    names
 }
 
 /// Whether they ask for one secret: the saved one of a name, or a new one that

@@ -50,7 +50,7 @@ fn deleting_one_begins_on_the_way_out() {
     assert!(seen.shows("Delete Hetzner?"), "{}", seen.text());
     seen.code(KeyCode::Enter);
     assert!(seen.shows("Hetzner"), "Enter left it as it was");
-    seen.code(KeyCode::Down);
+    // The row is still walked to.
     seen.press('d');
     seen.code(KeyCode::Up);
     seen.code(KeyCode::Enter);

@@ -775,7 +775,8 @@ impl Cx<'_> {
 
     /// Its host did not make it.
     pub fn agent_not_made(&mut self, profile: &ProfileId, agent: &AgentKey) {
-        self.kit.told.forget(self.now, profile, agent);
+        let Kit { told, flight, .. } = &mut *self.kit;
+        told.forget(self.now, flight, profile, agent);
     }
 }
 

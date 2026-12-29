@@ -306,7 +306,9 @@ or a pull request. The newest of each are listed, and you can type the name of
 any other branch or the number of any other pull request. The sandbox clones
 what's been pushed. Commits and changes that are only on your device don't come
 along, so push them first. A branch you never pushed can't be chosen until you
-do.
+do. If it can't start after all, for example because the branch isn't there, your
+message is back in the box with the reason above it: choose another branch, or
+send it again.
 
 amux asks before it starts from a pull request written by someone who can't
 push to the repository, or one it can't find.

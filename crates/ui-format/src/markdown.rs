@@ -618,6 +618,8 @@ fn options() -> Options {
 fn parse(source: &str, folder: Option<&str>) -> Vec<ProseBlock> {
     let linked = with_bare_urls_linked(source);
     let source = linked.as_deref().unwrap_or(source);
+    let kept = with_stars_of_sums_kept(source);
+    let source = kept.as_deref().unwrap_or(source);
     let mut builder = Builder {
         folder: folder.map(str::to_owned),
         ..Builder::default()
@@ -697,6 +699,58 @@ fn with_bare_urls_linked(source: &str) -> Option<String> {
     }
     if copied == 0 {
         return None;
+    }
+    out.push_str(&source[copied..]);
+    Some(out)
+}
+
+/// The source with each `*` between two digits escaped, or `None` when it has
+/// none: `1700*1024*1024` is a sum, which Markdown would read as 1700, an
+/// emphasised 1024 and 1024.
+fn with_stars_of_sums_kept(source: &str) -> Option<String> {
+    let bytes = source.as_bytes();
+    let of_a_sum = |at: usize| {
+        let before = source[..at].trim_end_matches('*').as_bytes().last();
+        let after = source[at..].trim_start_matches('*').as_bytes().first();
+        bytes[at] == b'*'
+            && [before, after]
+                .iter()
+                .all(|at| at.is_some_and(u8::is_ascii_digit))
+    };
+    let stars: Vec<usize> = (source.match_indices('*').map(|(at, _)| at))
+        .filter(|at| of_a_sum(*at))
+        .collect();
+    if stars.is_empty() {
+        return None;
+    }
+    // Where a backslash would be read as one.
+    let as_written: Vec<Range<usize>> = Parser::new_ext(source, options())
+        .into_offset_iter()
+        .filter(|(event, _)| {
+            matches!(
+                event,
+                Event::Code(_)
+                    | Event::Html(_)
+                    | Event::InlineHtml(_)
+                    | Event::Start(
+                        Tag::CodeBlock(_)
+                            | Tag::Link {
+                                link_type: LinkType::Autolink | LinkType::Email,
+                                ..
+                            }
+                    )
+            )
+        })
+        .map(|(_, range)| range)
+        .collect();
+    let mut out = String::with_capacity(source.len() + stars.len());
+    let mut copied = 0;
+    for at in stars {
+        if !as_written.iter().any(|range| range.contains(&at)) {
+            out.push_str(&source[copied..at]);
+            out.push('\\');
+            copied = at;
+        }
     }
     out.push_str(&source[copied..]);
     Some(out)

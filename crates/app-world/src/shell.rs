@@ -63,6 +63,7 @@ pub(crate) struct Shell {
     /// chose; none once an agent ran somewhere new. Held as the daemon holds
     /// them, as each is asked of git.
     folders: RefCell<Option<(Vec<PathBuf>, Vec<wire::Folder>)>>,
+    asked_about: RefCell<node::repositories::AskedAbout>,
     /// It answers reviews as a host that does not name the row's counter
     /// a summary covers.
     pub(crate) no_review_counter: Cell<bool>,
@@ -116,6 +117,7 @@ impl Shell {
             github: RefCell::default(),
             moved: Cell::new(true),
             folders: RefCell::default(),
+            asked_about: RefCell::default(),
             no_review_counter: Cell::new(false),
             sandboxes: Default::default(),
             secrets: Default::default(),
@@ -134,7 +136,17 @@ impl Shell {
         let offers = SignInOffers::new(self.account.clone());
         self.sign_ins.replace(Rc::new(offers));
         self.said_pays.set(None);
+        self.asked_about.take();
         self.folders_moved();
+    }
+
+    /// Its person asked about this folder. Whether nobody had.
+    pub(crate) fn asked_about(&self, folder: &str) -> bool {
+        let is_new = self.asked_about.borrow_mut().insert(Path::new(folder));
+        if is_new {
+            self.folders_moved();
+        }
+        is_new
     }
 
     /// Where its agents or its person work has changed.
@@ -253,6 +265,7 @@ impl Shell {
             node::repositories::folders(pinned, recent, outside, gits::checkout, |folder| {
                 self.workspaces.made_by_amux(folder)
             });
+        let folders = self.asked_about.borrow().after(folders, gits::checkout);
         *held = Some((pinned.to_vec(), folders.clone()));
         folders
     }

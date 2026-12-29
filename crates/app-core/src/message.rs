@@ -497,6 +497,14 @@ impl Message {
         (draft, bytes.collect())
     }
 
+    /// Another of the same, with every file that is only here.
+    pub fn copied(&self) -> Self {
+        let (draft, files) = self.whole();
+        Self::of_whole(draft, |hash| {
+            files.iter().find(|file| file.hash == hash).cloned()
+        })
+    }
+
     /// A message as [`Message::whole`] gave it. A file whose bytes are gone
     /// is not among the words again.
     pub fn of_whole(draft: wire::Draft, bytes: impl Fn(&[u8]) -> Option<FileBytes>) -> Self {

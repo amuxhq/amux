@@ -158,6 +158,37 @@ pub fn folders(
         .collect()
 }
 
+/// The folders a person asked about, such as the one they opened amux in. They
+/// are offered after all others, which may not have them, so that a client
+/// learns what repository each is of.
+#[derive(Clone, Debug, Default)]
+pub struct AskedAbout(BTreeSet<PathBuf>);
+
+impl AskedAbout {
+    /// Whether it is new.
+    pub fn insert(&mut self, folder: &Path) -> bool {
+        let there = canonical(folder).ok().filter(|at| at.is_dir());
+        there.is_some_and(|there| self.0.insert(there))
+    }
+
+    pub fn remove(&mut self, folder: &Path) {
+        self.0.remove(folder);
+    }
+
+    pub fn after(
+        &self,
+        mut folders: Vec<wire::Folder>,
+        checkout: impl Fn(&Path) -> Option<git_facts::Checkout>,
+    ) -> Vec<wire::Folder> {
+        for path in self.0.iter().filter(|path| path.is_dir()) {
+            if !folders.iter().any(|at| Path::new(&at.path) == path) {
+                folders.extend(folder(path, wire::FolderKind::Recent, &checkout));
+            }
+        }
+        folders
+    }
+}
+
 /// A directory as a host's entry offers it; `None` for a path that is not
 /// UTF-8, which no client could send back.
 pub(crate) fn folder(
@@ -259,6 +290,25 @@ mod tests {
             used,
             [None, Some(2_000), Some(3_000), None],
             "a pinned folder says when it was used too"
+        );
+    }
+
+    #[test]
+    fn a_folder_somebody_asked_about_is_offered_with_its_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let shop = canonical(temp.path()).unwrap().join("shop");
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        let mut asked_about = AskedAbout::default();
+        assert!(asked_about.insert(&shop) && !asked_about.insert(&shop));
+        assert!(!asked_about.insert(&temp.path().join("gone")));
+        let offered = |folders| asked_about.after(folders, git_facts::checkout);
+        let once = offered(Vec::new());
+        assert_eq!(named(&once), [("shop", wire::FolderKind::Recent)]);
+        assert!(once[0].checkout.is_some());
+        let pinned = folder(&shop, wire::FolderKind::Pinned, git_facts::checkout).unwrap();
+        assert_eq!(
+            named(&offered(vec![pinned])),
+            [("shop", wire::FolderKind::Pinned)]
         );
     }
 

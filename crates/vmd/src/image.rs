@@ -145,9 +145,9 @@ impl<'a> Registry<'a> {
 }
 
 /// Makes the image called `name` ready, unless it is, and answers its
-/// folder. `downloaded` hears how much of it is here, in percent, and nothing
-/// while it isn't downloading.
-pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) -> Result<PathBuf> {
+/// folder. `downloaded` hears how much of it is here, in percent: all
+/// of it until it is unpacked.
+pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(u32)) -> Result<PathBuf> {
     let mut registry = Registry::of(name)?;
     if let Some(digest) = registry.name.version.strip_prefix("sha256:") {
         let dir = images.join(digest);
@@ -186,7 +186,6 @@ pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) 
         let into = root.clone();
         tokio::task::spawn_blocking(move || unpack(&file, &into)).await??;
     }
-    downloaded(None);
     let made = new.clone();
     tokio::task::spawn_blocking(move || make_disk(&made)).await??;
     fs::rename(&new, &dir)?;
@@ -201,8 +200,8 @@ fn size(layers: &[Value]) -> u64 {
         .sum()
 }
 
-fn percent(received: u64, whole: u64) -> Option<u32> {
-    Some((received * 100 / whole.max(1)) as u32)
+fn percent(received: u64, whole: u64) -> u32 {
+    (received * 100 / whole.max(1)) as u32
 }
 
 /// What of a Mac's image there is, each compressed: a file of the same name
@@ -212,11 +211,7 @@ const READY_MADE: [&str; 2] = ["kernel", "disk"];
 /// Fetches the disk and kernel called `name`, unless they are here, and
 /// answers their folder. A download that was cut goes on where it was.
 /// `downloaded` hears how far it is, as for [`ready`].
-pub async fn ready_made(
-    images: &Path,
-    name: &str,
-    downloaded: impl Fn(Option<u32>),
-) -> Result<PathBuf> {
+pub async fn ready_made(images: &Path, name: &str, downloaded: impl Fn(u32)) -> Result<PathBuf> {
     let mut registry = Registry::of(name)?;
     let version = registry.name.version;
     let digest = version.strip_prefix("sha256:").context("no digest")?;
@@ -241,7 +236,6 @@ pub async fn ready_made(
         registry.part(layer, &new.join(file), said).await?;
         before += layer["size"].as_u64().unwrap_or_default();
     }
-    downloaded(None);
     let (images, made) = (images.to_owned(), dir.clone());
     tokio::task::spawn_blocking(move || {
         for name in READY_MADE {
@@ -606,8 +600,7 @@ mod tests {
         let has = fs::metadata(image.join("disk")).unwrap().blocks() * 512;
         assert!(has < 2 << 20, "{has} bytes for 1 MB");
         assert_eq!(fs::read_dir(&image).unwrap().count(), 2);
-        let heard = heard.lock().unwrap().clone();
-        assert!(heard.contains(&Some(100)) && heard.last() == Some(&None));
+        assert_eq!(heard.lock().unwrap().last(), Some(&100));
 
         keep_only(&images, &image).unwrap();
         assert_eq!(fs::read_dir(&images).unwrap().count(), 1);

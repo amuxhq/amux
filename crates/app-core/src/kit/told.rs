@@ -587,13 +587,21 @@ impl Told {
     }
 
     /// The agent was not made: its chat goes, with what was drawn in it.
-    pub(super) fn forget(&mut self, now: Ms, profile: &ProfileId, agent: &AgentKey) {
+    pub(super) fn forget(
+        &mut self,
+        now: Ms,
+        flight: &mut Flight,
+        profile: &ProfileId,
+        agent: &AgentKey,
+    ) {
         self.tell_fleet(now, profile, FleetMsg::DropStandIn(agent.clone()));
         let chat = ChatId {
             profile: profile.clone(),
             agent: agent.clone(),
         };
-        self.sessions.remove(&chat);
+        if let Some(session) = self.sessions.remove(&chat) {
+            session.let_go(flight);
+        }
         self.changed.insert(chat);
     }
 }

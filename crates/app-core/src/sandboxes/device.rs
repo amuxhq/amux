@@ -6,6 +6,7 @@ use vm_core::{Amounts, administrators_command};
 use wire::sandboxes_on_host::Standing;
 use wire::{ByteKey, HostEntry, Platform, RootAccess, RootAnswer, SandboxPower, SandboxesOnHost};
 
+use super::once::ONCE_DOWNLOADED;
 use super::view::{Amount, SheetField};
 use super::{
     Known, ProviderKind, ProviderRow, SandboxSheet, Sandboxes, SandboxesAct, SizeChoice, words,
@@ -127,6 +128,7 @@ fn amounts(said: &SandboxesOnHost) -> Option<Amounts> {
 pub(super) fn getting_ready(held: &wire::SandboxesHeld) -> Option<String> {
     held.getting_ready
         .then(|| match (&*held.problem, held.downloaded_percent) {
+            ("", Some(100)) => format!("Getting ready · {ONCE_DOWNLOADED}"),
             ("", Some(done)) => format!("Getting ready · {done}% downloaded"),
             ("", None) => "Getting ready".to_owned(),
             (problem, _) => format!("Trying again: {problem}"),

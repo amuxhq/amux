@@ -5,6 +5,7 @@ use std::io::{IsTerminal as _, Write as _};
 use std::path::Path;
 
 use anyhow::{Result, bail};
+use app_core::sandboxes::once::ONCE_DOWNLOADED;
 use client::EventStream;
 use vm_core::Amounts;
 use wire::InventoryEvent;
@@ -96,6 +97,7 @@ async fn get_ready(news: &mut EventStream<InventoryEvent>, me: &[u8]) -> Result<
         let words = match next(news, me).await?.standing {
             Some(Standing::Held(held)) if !held.problem.is_empty() => format!("{}.", held.problem),
             Some(Standing::Held(held)) if held.getting_ready => match held.downloaded_percent {
+                Some(100) => format!("Getting this Mac ready… {ONCE_DOWNLOADED}"),
                 Some(percent) => format!("Getting this Mac ready… {percent}%"),
                 None => "Getting this Mac ready…".to_owned(),
             },

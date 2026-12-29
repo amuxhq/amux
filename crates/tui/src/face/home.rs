@@ -284,7 +284,7 @@ pub(super) fn draw(
                         (script.path.clone(), theme.code()),
                     ]
                 });
-                let allow = "Allow it in the amux app on another device".to_owned();
+                let allow = it.elsewhere.clone();
                 for (said, ink) in shown.chain(script).chain([(allow, theme.muted())]) {
                     let mut line = Line::default();
                     pad_to(&mut line, MARK_COL);

@@ -776,6 +776,39 @@ fn a_branch_that_was_never_pushed_starts_no_sandbox() {
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotPushed));
 }
 
+/// Once GitHub said which branches there are, none is started from that isn't.
+#[test]
+fn a_branch_that_is_not_there_starts_nothing() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.start_points.insert(SHOP.into(), start_points());
+    });
+    desk.new_sandbox();
+    desk.write("finish it");
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::Branch("nope".into())));
+    assert_eq!(desk.new_page().start, Offer::Disabled(Why::NoSuchBranch));
+    let said = desk.new_page().notice.clone().expect("it says so");
+    assert_eq!(said.title, "There is no branch nope in shop.");
+    desk.press(&said.buttons[0].act);
+    let from = desk.new_page().start_from.clone().expect("there is a menu");
+    assert!(from.open);
+    let field = FieldId::StartFrom(desk.profile());
+    desk.app.type_into(&field, "nope");
+    let from = desk.new_page().start_from.clone().expect("there is a menu");
+    assert_eq!(from.enter, Offer::Disabled(Why::NoSuchBranch));
+
+    // Said by nobody, it may be there.
+    desk.says(|at| {
+        let found = at.start_points.get_mut(SHOP).unwrap();
+        found.no_pull_requests = Some("GitHub didn’t answer".into());
+    });
+    desk.page_of_new();
+    desk.new_does(NewAgentAct::RunIn(RunsIn::Folder));
+    desk.new_does(NewAgentAct::RunIn(RunsIn::NewSandbox));
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::Branch("nope".into())));
+    assert!(desk.new_page().start.ready().is_some());
+}
+
 #[test]
 fn a_pull_request_from_outside_is_asked_about_in_a_worktree_too() {
     let mut desk = desk_with(false, all_well);
@@ -3678,7 +3711,16 @@ fn a_task_waits_for_its_computer_to_get_ready() {
     assert_eq!(row.line, "Getting ready · 40% downloaded");
     assert_eq!(row.notice, None, "its line says so");
 
-    // Nothing is being downloaded by now.
+    let unpacks = |held: &mut wire::SandboxesHeld| {
+        held.getting_ready = true;
+        held.downloaded_percent = Some(100);
+    };
+    atlas.says_of_sandboxes(Some(shown::held(unpacks)));
+    desk.w.settle();
+    let step = "Getting ready · unpacking, adding the agents";
+    assert_eq!(desk.runs("atlas").line, step);
+
+    // It doesn't say how far it is.
     atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
     desk.w.settle();
     desk.go(DeskIntent::OpenChat(desk.laptop.chat(&agent)));

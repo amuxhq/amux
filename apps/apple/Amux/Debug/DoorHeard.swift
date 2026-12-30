@@ -108,7 +108,25 @@ enum DoorHeard {
         if !(node is UIView), let said = said(node, in: window) {
             found.append(One(node: node, window: window, said: said))
         }
-        for child in children(of: node) { read(child, in: window, into: &found, seen: &seen) }
+        var held: [One] = []
+        for child in children(of: node) { read(child, in: window, into: &held, seen: &seen) }
+        found += node is UINavigationBar ? asPlaced(held) : held
+    }
+
+    /// Row by row from the top, each from its left. A bar's views are in
+    /// whatever order the system came to add them; VoiceOver goes by where
+    /// they are.
+    private static func asPlaced(_ bar: [One]) -> [One] {
+        var rows: [[One]] = []
+        for one in bar.sorted(by: { $0.said.frame.y < $1.said.frame.y }) {
+            let frame = one.said.frame
+            if let first = rows.last?.first?.said.frame, frame.y + frame.height / 2 < first.y + first.height {
+                rows[rows.count - 1].append(one)
+            } else {
+                rows.append([one])
+            }
+        }
+        return rows.flatMap { $0.sorted { $0.said.frame.x < $1.said.frame.x } }
     }
 
     /// The elements something lists, or the views it holds: VoiceOver looks no

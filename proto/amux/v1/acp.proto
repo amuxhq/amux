@@ -130,7 +130,7 @@ enum AcpNoticeKind {
   ACP_NOTICE_KIND_UNSPECIFIED = 0;
   // The agent's own notice.
   ACP_NOTICE_KIND_AGENT = 1;
-  // The model refused to go on; the turn is over.
+  // The model refused to continue; the turn is over.
   ACP_NOTICE_KIND_REFUSAL = 2;
   // The turn reached the model's token limit.
   ACP_NOTICE_KIND_MAX_TOKENS = 3;

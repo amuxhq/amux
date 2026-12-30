@@ -54,7 +54,7 @@ pub(crate) fn native_box(
 }
 
 /// The answer to an agent's start was lost.
-pub(crate) const START_UNKNOWN: &str = "It isn’t known whether the agent started";
+pub(crate) const START_UNKNOWN: &str = "amux can’t tell whether the agent started";
 
 /// The notice above the composer of a new agent nobody here knows to have
 /// started: what happened, and that the chat goes on by itself if it did,
@@ -67,7 +67,7 @@ pub(crate) fn start_unknown_notice(host: &str, width: usize, theme: Theme) -> Ve
     ]);
     push(&mut head, START_UNKNOWN, theme.text(), width);
     let detail = format!(
-        "The connection dropped before {host} answered. If it did start, this chat carries on."
+        "The connection dropped before {host} answered. If it did start, it will show up here."
     );
     let inner = width.saturating_sub(INDENT + 2).max(1);
     let detail = text::wrap(&detail, inner).into_iter().map(|part| {

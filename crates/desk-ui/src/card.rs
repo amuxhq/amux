@@ -85,7 +85,7 @@ pub fn stops(question: &StopQuestion, agent: &str) -> El<Do> {
     ];
     let leaves = match question.job {
         Some(_) => "The agent keeps running.",
-        None => "The agent that started it carries on without it.",
+        None => "The agent that started it continues without it.",
     };
     alert(title, leaves.to_owned(), answers)
 }

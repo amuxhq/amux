@@ -576,7 +576,7 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
             // the turn short; what is left of its words follows.
             let said = match reason {
                 NoticeReason::Agent => "",
-                NoticeReason::Refusal => "The model refused to go on",
+                NoticeReason::Refusal => "The model refused to continue",
                 NoticeReason::MaxTokens => "The turn reached the model’s token limit",
                 NoticeReason::MaxTurnRequests => "The turn reached its limit on model requests",
             };

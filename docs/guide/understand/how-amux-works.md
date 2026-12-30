@@ -49,7 +49,7 @@ daemon is. The agent writes everything it does to a journal on disk, and the
 daemon reads that journal and serves it to your devices.
 
 So when amux restarts, crashes, is stopped or updates itself, nothing happens
-to your agents. Each one carries on with its turn. When amux comes back it
+to your agents. Each one continues its turn. When amux comes back it
 finds every running agent, reads what they did while it was gone, and your
 devices catch up. A chat you had open shows the agent's work as if amux had
 never left.

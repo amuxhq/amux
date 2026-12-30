@@ -324,7 +324,7 @@ fn uninstall() -> ! {
     let amux = installer::installed_binary().ok().filter(|it| it.exists());
     let (line, tick) = match amux {
         Some(_) => (
-            "Your agents and their chats stay on this PC, and agents that are working go on. \
+            "Your agents and their chats stay on this PC, and working agents keep running. \
              You can still reach them from your other devices and in a terminal.",
             Some("Also stop my agents and delete everything amux keeps on this PC"),
         ),

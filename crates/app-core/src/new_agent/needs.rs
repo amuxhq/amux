@@ -269,7 +269,8 @@ impl NewAgent {
         let id = self.provider(profile, told);
         let Some(at) = id.and_then(|id| rows.find(|row| row.provider.0 == id)) else {
             let choose = sandboxes.button(profile, "Choose…", SandboxesAct::AddProvider);
-            return Need::new(NeedOf::Cloud, words::WHERE, words::THEY_GO_ON).pressed_with(choose);
+            return Need::new(NeedOf::Cloud, words::WHERE, words::THEY_KEEP_RUNNING)
+                .pressed_with(choose);
         };
         let of = at.computer.map_or(NeedOf::Cloud, NeedOf::Computer);
         // What is wrong with an account is said over this, with what to do.

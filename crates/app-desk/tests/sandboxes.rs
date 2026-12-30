@@ -956,7 +956,7 @@ fn the_first_sandbox_of_all_shows_everything_it_needs_on_one_card() {
                 row("Claude", "Sandboxes get a sign-in of their own", Open),
                 row("GitHub", "To clone shop and push to it", Open),
                 row(
-                    "Files Git doesn’t have",
+                    "Files that aren’t in Git",
                     "Agents will be able to read them",
                     Open
                 ),
@@ -970,7 +970,7 @@ fn the_first_sandbox_of_all_shows_everything_it_needs_on_one_card() {
     );
     assert!(desk.new_page().start.ready().is_none());
     let ticks = |desk: &Desk| -> Vec<FileTick> {
-        let files = desk.need("Files Git doesn’t have").files;
+        let files = desk.need("Files that aren’t in Git").files;
         files.expect("there are files to tick").ticks
     };
     let picked: Vec<_> = ticks(&desk)
@@ -993,10 +993,10 @@ fn the_first_sandbox_of_all_shows_everything_it_needs_on_one_card() {
         [
             row("Claude", "Signed in", Done),
             row("GitHub", "Signed in. Reaches all your repositories", Done),
-            row("Files Git doesn’t have", ".env", Done),
+            row("Files that aren’t in Git", ".env", Done),
         ]
     );
-    let opens = desk.need("Files Git doesn’t have").opens;
+    let opens = desk.need("Files that aren’t in Git").opens;
     desk.press(&opens);
     let production = ticks(&desk)[1].turn.clone();
     desk.press(&production);
@@ -1065,7 +1065,7 @@ fn the_first_sandbox_waits_until_what_goes_with_it_is_found() {
         .w
         .hold_reply(&desk.app, Kind::FindPersonal, desk.laptop);
     desk.new_does(NewAgentAct::RunIn(RunsIn::NewSandbox));
-    let (git, told) = ("Files Git doesn’t have", "Your instructions and skills");
+    let (git, told) = ("Files that aren’t in Git", "Your instructions and skills");
     let looks = |desk: &Desk, name| {
         let row = desk.need(name);
         (row.line == "Looking…").then_some(row.state)
@@ -1104,7 +1104,7 @@ fn what_goes_with_the_first_sandbox_is_chosen_once_for_a_message() {
     desk.new_sandbox();
     desk.write("fix the totals");
     let ticks = |desk: &Desk| -> Vec<(String, bool)> {
-        let files = desk.need("Files Git doesn’t have").files;
+        let files = desk.need("Files that aren’t in Git").files;
         let ticks = files.expect("there are files to tick").ticks;
         ticks.into_iter().map(|at| (at.path, at.on)).collect()
     };
@@ -1382,8 +1382,8 @@ fn what_a_sandbox_tells_its_person() {
     says(
         &here,
         |at| at.trouble = Of::Paused as i32,
-        "Paused until this Mac has memory.",
-        "It goes on by itself, where it was.",
+        "Paused: this Mac is low on memory.",
+        "It continues from where it stopped once there’s enough.",
         &[],
     );
     says(
@@ -1452,7 +1452,7 @@ fn what_a_sandbox_tells_its_person() {
     says(
         b"boat",
         |at| at.power = SandboxPower::Gone as i32,
-        "boat no longer has this sandbox. What wasn’t pushed is gone.",
+        "boat no longer has this sandbox. Anything that wasn’t pushed is lost.",
         "",
         &["Start a New Agent"],
     );
@@ -2175,7 +2175,7 @@ fn the_list_says_what_stops_an_agent_whose_sandbox_cannot_start() {
         (StartsUsed, "Can start from", Some(53_000)),
         (Busy, "Waiting for boat", None),
         (TooManyAwake, "Waiting for another sandbox", None),
-        (Paused, "Paused until boat has memory", None),
+        (Paused, "Paused: boat is low on memory", None),
         (DeviceOffline, "Starts when boat is back", None),
         (DeviceGettingReady, "Starts when boat is ready", None),
     ];
@@ -2432,7 +2432,10 @@ fn deleting_a_sandbox_first_says_what_is_not_pushed() {
     desk.w.release(held);
     desk.w.settle();
     let (going, delete) = goes(&desk);
-    assert_eq!(going.words, "This isn’t pushed, and goes with the sandbox:");
+    assert_eq!(
+        going.words,
+        "This isn’t pushed, and will be deleted with the sandbox:"
+    );
     assert_eq!(
         going.unpushed,
         ["2 commits on fix-totals", "3 changed files"]
@@ -2780,7 +2783,7 @@ fn disconnecting_says_what_stays_and_asks_first() {
     assert_eq!(
         sheet.words,
         [
-            "1 sandbox stays in your boat account. You may go on paying boat for it, and amux \
+            "1 sandbox stays in your boat account. You may still be paying boat for it, and amux \
              can’t reach it until you connect again."
         ]
     );
@@ -2958,7 +2961,7 @@ fn machines_no_device_knows_are_recovered_or_deleted_after_asking() {
     };
     assert_eq!(
         boat.title,
-        "3 sandboxes on boat that none of your devices knows"
+        "3 sandboxes on boat that none of your devices recognise"
     );
     let rows: Vec<_> = boat.rows.iter().map(|it| (&*it.name, &*it.line)).collect();
     assert_eq!(
@@ -3364,8 +3367,7 @@ fn this_mac_is_set_up_without_a_password_and_goes_by_that_name() {
     assert_eq!(
         sheet.words,
         [
-            "This deletes its sandbox and its chats, and frees 38 GB. Work in it that isn’t \
-             pushed goes too."
+            "This deletes its sandbox and its chats, and frees 38 GB. Unpushed work in it is deleted too."
         ]
     );
 }
@@ -3426,7 +3428,10 @@ fn a_computer_is_set_up_with_its_password_and_the_new_agent_runs_there() {
                 "40 GB".into(),
                 "Sandboxes take what they use, up to this between them".into()
             ),
-            ("150 GB".into(), "As they fill. 310 GB free".into()),
+            (
+                "150 GB".into(),
+                "Used only as they fill. 310 GB free".into()
+            ),
         ]
     );
     let sizes = desk.sheet().amounts[0].choices.clone();
@@ -3570,13 +3575,16 @@ fn a_computer_says_what_it_is_short_of() {
     );
     assert_eq!(memory.2, ["Sleep “brisk-otter”"]);
     let paused = says(&mut desk, &on_atlas, SandboxTrouble::Paused);
-    assert_eq!(paused.0, "Paused until atlas has memory.");
-    assert_eq!(paused.1, "It goes on by itself, where it was.");
+    assert_eq!(paused.0, "Paused: atlas is low on memory.");
+    assert_eq!(
+        paused.1,
+        "It continues from where it stopped once there’s enough."
+    );
     assert!(paused.2.is_empty());
 
     atlas.says_of_sandboxes(Some(shown::held(|held| held.short_disk_gb = 5)));
     let given = says(&mut desk, &on_atlas, SandboxTrouble::TooManyAwake);
-    assert_eq!(given.0, "Sandboxes use all 150 GB of disk they may.");
+    assert_eq!(given.0, "Sandboxes have used all 150 GB you allow.");
     assert_eq!(given.2, ["Raise the Limit"]);
 
     let nearly_full = shown::held(|held| {
@@ -3587,11 +3595,11 @@ fn a_computer_says_what_it_is_short_of() {
     assert_eq!(full.0, "This Mac’s disk is nearly full.");
     assert_eq!(
         full.1,
-        "Sandboxes sleep until 8 GB is free. They use 38 GB."
+        "Sandboxes stay asleep until 8 GB is free. They’re using 38 GB."
     );
     assert_eq!(full.2, ["Show Sandboxes"]);
     let paused = says(&mut desk, &here, SandboxTrouble::Paused);
-    assert_eq!(paused.0, "Paused until this Mac has memory.");
+    assert_eq!(paused.0, "Paused: this Mac is low on memory.");
 }
 
 #[test]
@@ -3650,8 +3658,7 @@ fn a_computers_amounts_are_changed_and_sandboxes_turned_off_there() {
     assert_eq!(
         sheet.words,
         [
-            "This deletes its 3 sandboxes and their chats, and frees 96 GB. Work in them that \
-             isn’t pushed goes too."
+            "This deletes its 3 sandboxes and their chats, and frees 96 GB. Unpushed work in them is deleted too."
         ]
     );
     // Each that said it has some is named, by its chat where it is known.

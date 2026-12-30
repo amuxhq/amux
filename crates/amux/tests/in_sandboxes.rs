@@ -162,7 +162,7 @@ async fn an_account_is_let_go_of_once_its_person_knows_what_stays_there() {
     let words = String::from_utf8(asked.stdout).unwrap();
     assert_eq!(
         words,
-        "2 sandboxes stay in your Fly account. You may go on paying Fly for them, and amux can’t \
+        "2 sandboxes stay in your Fly account. You may still be paying Fly for them, and amux can’t \
          reach them until you connect again.\nDisconnect Fly Sprites? [y/N] "
     );
     let done = desk

@@ -36,7 +36,7 @@ site.
 Then allow it, or press **Not Now**. **Reply Instead** refuses it too, and tells
 the agent what to do in its place.
 
-An agent doesn't wait with its work half done. It goes on with what doesn't need
+An agent doesn't wait with its work half done. It keeps working on what doesn't need
 the key, and starts again when you've answered. You can answer hours later, from
 any of your devices. If the agent is in a sandbox that's asleep, your answer
 wakes it.
@@ -59,7 +59,7 @@ made with your key, and "Hetzner is locked again" once it's done. Open a request
 to see what was sent and what came back. Your key is in neither.
 
 When several requests for one site wait, they're one card. **Allow Only Reading**
-does those that read, and goes on asking about the rest.
+does those that read, and keeps asking about the rest.
 
 "Read" is what the request says it does. Nearly every service keeps to that, but
 amux can't check it. GraphQL queries count as reading, and mutations as changes.
@@ -85,7 +85,7 @@ agent can change it on its own branch:
 | **This script was changed on this branch.** | Press **See Changes** to read them in the review. For a command in a terminal, press **Read It** |
 | **This script isn't in Git.** | Press **Read It** |
 | **This script couldn't be compared with GitHub.** | Press **Read It**. GitHub couldn't be reached, or the project isn't there |
-| **An agent has the run of its sandbox, so amux can't vouch for a script there.** | Press **Read It**. Every script a sandbox runs says this, unless it was changed or isn't in Git |
+| **Agents can change any file in a sandbox, so read this script before you allow it.** | Press **Read It**. Every script a sandbox runs says this, unless it was changed or isn't in Git |
 | Nothing | It's the script everybody has |
 
 amux looks only at the file the command names, and not at what that file calls.

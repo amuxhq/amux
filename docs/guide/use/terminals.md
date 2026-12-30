@@ -29,7 +29,7 @@ iPhone, renames it. Agents that share a workspace share its terminals.
 
 A terminal keeps running when you leave it. Close its tab on the Mac while
 it's waiting at its prompt and it ends; close it while a command runs and the
-command carries on, and the chat's card still lists it. ⌃D at the prompt, or
+command keeps running, and the chat's card still lists it. ⌃D at the prompt, or
 `exit`, ends it and closes its tab or page. When you delete the last agent
 in a folder, amux ends that folder's terminals too.
 

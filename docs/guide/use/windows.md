@@ -25,7 +25,7 @@ administrator's approval.
 
 ## Agents on the PC
 
-Agents run on the PC itself while you are signed in, and carry on when you close
+Agents run on the PC itself while you are signed in, and keep running when you close
 the app. Signing out ends them. [Running amux on a server](server.md) has more for
 a PC you leave on.
 

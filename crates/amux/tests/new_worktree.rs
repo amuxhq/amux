@@ -126,7 +126,7 @@ async fn amux_rm_says_what_becomes_of_the_worktree() {
     assert!(!asked.status.success(), "nobody said yes");
     assert_eq!(
         String::from_utf8(asked.stdout).unwrap(),
-        "Its .env isn’t the same as your checkout’s, and goes with it.\nDelete loc? [y/N] "
+        "Its .env differs from the one in your checkout, and will be deleted with it.\nDelete loc? [y/N] "
     );
     assert!(folder.join(".env").exists());
     std::fs::write(folder.join("till.txt"), "12.40\n").unwrap();

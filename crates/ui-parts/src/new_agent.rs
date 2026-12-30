@@ -101,7 +101,7 @@ fn why_not(why: &WhyNot, device: Option<&str>) -> String {
             format!("{} can’t be reached.", capital(device))
         }
         WhyNot::Lost => "No answer came, so it may or may not have happened.".to_owned(),
-        WhyNot::NotKnown => "It isn’t known whether it happened.".to_owned(),
+        WhyNot::NotKnown => "amux can’t tell whether it happened.".to_owned(),
     }
 }
 

@@ -460,7 +460,7 @@ impl Sandboxes {
             () if it.is_looking() => sheet.working = Some(words::CHECKING.to_owned()),
             () if !sheet.losses.is_empty() => sheet.words.push(match count {
                 1 => words::LOSES.to_owned(),
-                _ => "This isn’t pushed, and goes with them:".to_owned(),
+                _ => "This isn’t pushed, and will be deleted with them:".to_owned(),
             }),
             () if unknown.is_empty() => sheet.words.push(match count {
                 1 => words::NOTHING_UNPUSHED.to_owned(),

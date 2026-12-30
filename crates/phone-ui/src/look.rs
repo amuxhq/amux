@@ -11,8 +11,11 @@ use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD, Washes};
 pub use ui_parts::shades::*;
 
 pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
+/// Whatever stands over the page. In the dark lighter than on a desk: a chat
+/// scrolls behind it, on black.
+pub const RAISED: Shade = Shade::hex(0xFFFFFF, 0x161616);
 /// Behind a message and a round button.
-pub const SUNKEN: Shade = WELL;
+pub const SUNKEN: Shade = Shade::hex(0xEBEBED, 0x262626);
 /// What a control under a finger turns to.
 pub const HELD: Shade = BOTH.alpha(28, 41);
 pub const LINE: Shade = BOTH.alpha(26, 36);

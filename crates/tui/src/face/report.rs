@@ -221,10 +221,10 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
         doc.line()
             .put("Throw away what you wrote? ", theme.text())
             .offer("throw away", &question.yes)
-            .offer("go on writing", &question.no)
+            .offer("keep writing", &question.no)
             .asks();
         doc.line()
-            .put("y/enter throw away   n/esc go on writing", theme.muted());
+            .put("y/enter throw away   n/esc keep writing", theme.muted());
         return;
     }
     doc.blank();

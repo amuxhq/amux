@@ -364,13 +364,13 @@ impl Service {
                 format!("This {it} is short of memory. This starts when another sandbox sleeps.")
             }
             Full::Disk => format!(
-                "Sandboxes use {} of the {} GB of disk they may. This starts when one is deleted.",
+                "Sandboxes use {} of the {} GB you allow. To start this one, delete a sandbox or allow more.",
                 gb(room.held_bytes),
                 gb(config.disk_bytes)
             ),
             Full::ComputersDisk => format!(
-                "This {it}’s disk is nearly full. Sandboxes sleep until {} GB is free. They use \
-                 {} GB.",
+                "This {it}’s disk is nearly full. Sandboxes stay asleep until {} GB is free. \
+                 They’re using {} GB.",
                 gb(room.wants_free(one.size_mib)),
                 gb(room.held_bytes)
             ),

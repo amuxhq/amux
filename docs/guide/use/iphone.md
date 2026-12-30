@@ -188,7 +188,8 @@ above the keyboard, and sending a command's output into the chat.
 ## Sandboxes
 
 An agent in a [sandbox](sandboxes.md) has a Linux machine of its own, on one of your
-computers or in the cloud. In the cloud it goes on with your computers off.
+computers or in the cloud. In the cloud it keeps running when your computers are
+off.
 
 - **Start one:** in New Agent, tap **Runs In** and choose where under **New
   Sandbox**. Pick the repository, one of yours on GitHub or any other you type, and
@@ -203,7 +204,7 @@ computers or in the cloud. In the cloud it goes on with your computers off.
   that has it.
 
 A message to a sandbox that's asleep goes once it's awake. You can lock the phone
-meanwhile: amux goes on for up to 25 seconds, which is usually enough.
+meanwhile: amux keeps running for up to 25 seconds, which is usually enough.
 
 ## Secrets
 
@@ -227,7 +228,7 @@ last review** work. On the phone:
   the functions each file touches and a search. Tap one to go there.
 - **Showing more:** between changes, tap **Whole Function**, or an arrow for
   twenty more lines. A file's menu opens it whole in [Files](files.md).
-- **Keeping track:** mark a file read to fold it and go on to the next.
+- **Keeping track:** mark a file read to fold it and move to the next.
 - **Text size:** pinch. Files and terminals follow.
 - **Commenting:** tap a line to select it, and tap another line in the same
   file to stretch the selection to it. Or hold a line for a moment and drag,
@@ -308,7 +309,7 @@ A notification names the agent and says what it needs:
 - It wants to do something: "Wants to run deploy --prod", or to edit a file or
   use a tool, and how many more requests are waiting.
 - It has a question, or a plan for you to decide.
-- It can't go on: it reached a usage limit, with the time it resets, it needs
+- It can't continue: it reached a usage limit, with the time it resets, it needs
   signing in on its device, or its turn failed.
 - It stopped unexpectedly.
 - Its [sandbox](sandboxes.md#when-something-goes-wrong) can't start until you do

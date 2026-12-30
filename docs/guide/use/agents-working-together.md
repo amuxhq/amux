@@ -61,7 +61,7 @@ on its row.
 
 A subagent does one job. When it finishes its task and has nothing left to do,
 it exits, and its last message goes back to the agent that started it, which
-carries on from there. If it fails, that agent is told so, and why. If that
+continues from there. If it fails, that agent is told so, and why. If that
 agent sends it more work later, the subagent starts again where it left off,
 with everything it knew. Only the agent that started a subagent can wake it
 this way, though you can always resume it yourself.
@@ -159,7 +159,7 @@ chat, reached from the chat of the agent that started it, so you can watch what 
 answer its questions from any device. These are run by Claude or Codex, not by
 amux: you can't message them or resume them, and they work in their parent's
 folder. Where Claude or Codex allows it, you can stop one from its chat, after
-a question, and the agent that started it carries on without it.
+a question, and the agent that started it continues without it.
 
 ## Worktrees
 

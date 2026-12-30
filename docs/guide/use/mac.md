@@ -34,10 +34,10 @@ it starts from beside it. **New Sandbox** gives it
 the cloud. The first time, a card says what it still needs.
 
 You can leave the page at any time. Your message waits in the list, marked
-**Draft**, and is still there if you quit the app. Click it to carry on. If the
+**Draft**, and is still there if you quit the app. Click it to continue. If the
 agent can't be started, the message comes back with the reason. If the
-connection drops before its device answers, the chat stays open and says it isn't
-known whether the agent started; if it did, the chat carries on by itself.
+connection drops before its device answers, the chat stays open and says amux
+can't tell whether the agent started; if it did, it shows up there.
 
 ## The list of agents
 
@@ -113,7 +113,7 @@ like it, or in the one you edit text in where that app would run the file.
 **Terminal** or **Browser**; each opens in a tab, and every chat keeps its own.
 Switch tabs or chats and come back, and a tab is as you left it, a comment
 you were writing included. It stays until you close it (⌘W) or settle the agent.
-With no tab showing, ⌘W closes the window, and your agents carry on.
+With no tab showing, ⌘W closes the window, and your agents keep running.
 
 To give them the whole window, click the expand button beside the tools button
 (⇧⌥⌘I), and again to bring the chat back. If the agent needs you while the

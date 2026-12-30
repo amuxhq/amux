@@ -34,7 +34,7 @@ final class DeleteWordsTests: XCTestCase {
             WorkspaceGoes(uncommitted: nil, branch: "fix-scroll", branchCommits: commits)
         }
         XCTAssertEqual(
-            DeleteWords.branch(counted(0)), "The branch fix-scroll goes too, since nothing was committed to it.")
+            DeleteWords.branch(counted(0)), "The branch fix-scroll is deleted too, since nothing was committed to it.")
         XCTAssertEqual(DeleteWords.branch(counted(1)), "The branch fix-scroll keeps its 1 commit.")
         XCTAssertEqual(DeleteWords.branch(counted(3)), "The branch fix-scroll keeps its 3 commits.")
         XCTAssertEqual(

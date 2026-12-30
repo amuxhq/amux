@@ -14,7 +14,7 @@ That's useful when you want to:
 - let an agent work without stopping to ask you, and without giving it your
   computer. See [what it can and can't reach](#what-a-sandbox-can-and-cant-reach)
 - run several agents on one repository, each with its own ports and databases
-- close your laptop, or start work from your phone, and have the agent carry on:
+- close your laptop, or start work from your phone, and have the agent keep working:
   for that, run it in the cloud or on a computer that stays on
 
 You talk to an agent in a sandbox as you do to any other, from every device
@@ -23,8 +23,8 @@ you've paired.
 ## What you need
 
 - **Somewhere to run it.** [Your own computer](#use-your-own-computer) costs
-  nothing and needs no account. [The cloud](#use-the-cloud) goes on with all your
-  devices off, and a provider charges you for it.
+  nothing and needs no account. [The cloud](#use-the-cloud) keeps running with all
+  your devices off, and a provider charges you for it.
 - **A subscription or an API key for a coding agent**: Claude, Codex,
   Antigravity, Grok or OpenCode.
 - **A repository with an address on the internet**, such as one on GitHub. A
@@ -57,7 +57,7 @@ download is done.
 
 Sandboxes work while your Mac is awake. amux keeps it awake while an agent works,
 on battery too, unless you close the lid or put it to sleep yourself. What was
-running then goes on when you open it again.
+running then continues when you open it again.
 
 ### On a Linux computer
 
@@ -129,7 +129,7 @@ You don't have to do anything. amux takes what costs you least first.
 
 1. Sandboxes with nothing to do go to sleep sooner than usual.
 2. If all of them are at work and outgrow what you gave them, the one growing
-   fastest is paused and saved. It goes on by itself, where it was, once there's
+   fastest is paused and saved. It continues from where it stopped once there's
    room. It's never the last one running, or one whose chat you have open on any
    of your devices.
 3. A new one that doesn't fit waits, and its chat says for what. It can go
@@ -190,7 +190,8 @@ They all do the job. You can connect more than one.
 - **On E2B,** a sandbox can't put itself to sleep. One of your devices does it.
   With all of them off, it runs on after its agent finishes, and you pay for it,
   until an hour has passed. The free plan also stops a sandbox after an hour in
-  the middle of work. It goes on where it was when one of your devices is on.
+  the middle of work. It continues from where it stopped when one of your devices
+  is on.
 - **On boat,** the variables and sign-ins in your default environment there reach
   your sandboxes too, where agents can read them.
 
@@ -217,7 +218,7 @@ The key stays on your devices. No sandbox and no agent gets it.
 
 Choose **Disconnect…** in the menu on its row, or run
 `amux sandbox disconnect boat`. Its sandboxes stay in your account there, and amux
-can't reach them until you connect again. You may go on paying for them, so
+can't reach them until you connect again. You may still be paying for them, so
 **Delete Them First…** deletes them before you go.
 
 ### With only a phone
@@ -381,7 +382,7 @@ When your packages change, the next sandbox updates itself before its agent
 starts. As your default branch moves on, amux brings the saved disk up to date
 in the background, once a day at most and only while you use the repository. Now
 and then it starts over on a clean machine, so that nothing old piles up. If that
-fails, new sandboxes go on starting from the disk you had. With sandboxes at two
+fails, new sandboxes still start from the disk you had. With sandboxes at two
 places, each has its own disk and all share one script.
 
 To have the same setup everywhere, commit your own script as `.agents/setup`.
@@ -402,20 +403,20 @@ read a secret where it's needed instead of writing it into another file.
 
 ## While it works
 
-The agent carries on for as long as the machine it's on does. In the cloud you can
-close your laptop. Your phone tells you when the agent is done or needs you, as
-with any agent.
+The agent keeps working for as long as the machine it's on does. In the cloud you
+can close your laptop. Your phone tells you when the agent is done or needs you,
+as with any agent.
 
 A sandbox goes to sleep when its agent has been done for a while: 2 minutes at
 Fly Sprites and E2B, 10 at boat, 15 on your own computer. It wakes when you write
 to it. You don't have to do either. Files are always kept, and usually what was
-running goes on too. At boat, a program the agent left running, such as a dev
+running continues too. At boat, a program the agent left running, such as a dev
 server, needs starting again after a long sleep.
 
 A message you send while it sleeps goes once it's awake. Keep amux open until
 then. If you close it sooner, the message isn't sent, and its words are in the
 box when you open the chat again. You can lock your phone or switch apps: amux
-goes on for up to 25 seconds, which is long enough for most sandboxes to wake.
+keeps running for up to 25 seconds, which is long enough for most sandboxes to wake.
 
 Opening a terminal, the files, the changes or a page the sandbox serves wakes it
 too. Until it's awake you see there what the chat says, with the same buttons,
@@ -431,7 +432,7 @@ start, or that your plan doesn't have machines that big, with a button for the
 next size down. Your other sandboxes start as before.
 
 If a sandbox runs out of memory, the program using the most is stopped, usually
-a build, so that the sandbox goes on. The agent sees that it was stopped, and
+a build, so that the sandbox keeps running. The agent sees that it was stopped, and
 the chat says so and offers **Use a Bigger Machine**. The sandbox restarts at
 the next size up with its files kept, and so do new ones for that repository.
 On E2B only new ones can be bigger.
@@ -597,7 +598,7 @@ asleep and settled, how much room they take on your computer, and when a settled
 one goes. **Delete…** beside one deletes it. Under **Prepared** is the disk its
 next sandbox starts from, and **Build a Clean One** starts that over.
 
-### Sandboxes none of your devices knows
+### Sandboxes none of your devices recognise
 
 If **Sandboxes** says that a provider has some, an amux you no longer have made
 them. **Recover** takes one up again with its chat, and **Delete…** deletes it.
@@ -637,9 +638,9 @@ agent. "Can start from 14:53" or "Waiting for boat" needs nothing from you.
 | You've used all the starts your boat plan includes for now | Nothing. The sandbox starts by itself at the time it says. After you've changed your plan, choose **Try Now**. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. |
 | Your computer is short of memory | It has no room for another sandbox now. Wait, or choose **Sleep**, which names the one that has had nothing to do for longest. One that hasn't started yet can go elsewhere: **Run It in the Cloud** uses the provider you have, or has you connect one. |
-| Paused until your computer has memory | Nothing. The sandbox goes on by itself, where it was. |
+| Paused: your computer is low on memory | Nothing. The sandbox continues from where it stopped once there's enough. |
 | Your computer's disk is nearly full | Make room on it, or delete sandboxes you no longer need. They sleep until there is. |
-| Sandboxes use all the disk they may | Delete one you no longer need, or choose **Raise the Limit**. |
+| Sandboxes have used all the disk you allow | Delete one you no longer need, or choose **Raise the Limit**. |
 | Starts when your computer is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
 | Your computer is offline | Turn it on. As with any agent there, nothing is sent until it's back, and what you wrote stays in the box. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |

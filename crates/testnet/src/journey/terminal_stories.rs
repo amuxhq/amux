@@ -2664,7 +2664,9 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["C-x"])?;
     journey.wait_terms(
         &pane,
-        &[&format!("Stop {MIGRATIONS}? Its parent carries on.")],
+        &[&format!(
+            "Stop {MIGRATIONS}? The agent that started it continues without it."
+        )],
     )?;
     journey.frame(&pane, "stop-confirm")?;
     journey.keys(&pane, &["Enter"])?;

@@ -20,7 +20,7 @@ pub fn start_from(profile: &ByteKey, view: &StartFromView, app: &FromApp) -> El<
     let rows = |rows: &[StartRow]| group(look, PLAIN, rows.iter().map(|it| one(look, it)));
     let mut parts = vec![rows(&view.branches)];
     if !view.pull_requests.is_empty() {
-        let title = section(look, "Carry on with a pull request", None);
+        let title = section(look, "Continue a pull request", None);
         parts.push(column([title, rows(&view.pull_requests)]).gap(4.0));
     }
     parts.push(rows(view.typed.as_slice()));

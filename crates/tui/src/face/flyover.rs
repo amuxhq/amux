@@ -170,7 +170,7 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
         if pull(choice) && (at == from || !pull(&flyover.choices[at - 1])) {
             let mut line = Line::from(Span::raw("  "));
             let ink = theme.muted().add_modifier(Modifier::BOLD);
-            push(&mut line, "Carry on with a pull request", ink, wide);
+            push(&mut line, "Continue a pull request", ink, wide);
             rows.push(line);
             clicks.push(None);
         }

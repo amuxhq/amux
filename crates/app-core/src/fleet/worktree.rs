@@ -35,8 +35,12 @@ pub fn not_copied(made: &MadeWorktree) -> Option<(String, Vec<String>)> {
 pub fn copies_go(changed: &[String]) -> Option<String> {
     let its = files(changed, 0)?;
     Some(match changed {
-        [_] => format!("Its {its} isn’t the same as your checkout’s, and goes with it."),
-        _ => format!("Its {its} aren’t the same as your checkout’s, and go with it."),
+        [_] => {
+            format!("Its {its} differs from the one in your checkout, and will be deleted with it.")
+        }
+        _ => {
+            format!("Its {its} differ from the ones in your checkout, and will be deleted with it.")
+        }
     })
 }
 
@@ -91,11 +95,11 @@ mod tests {
         );
         assert_eq!(
             copies_go(&paths(&[".env"])).unwrap(),
-            "Its .env isn’t the same as your checkout’s, and goes with it."
+            "Its .env differs from the one in your checkout, and will be deleted with it."
         );
         assert_eq!(
             copies_go(&paths(&[".env", "web/.env"])).unwrap(),
-            "Its .env and web/.env aren’t the same as your checkout’s, and go with it."
+            "Its .env and web/.env differ from the ones in your checkout, and will be deleted with it."
         );
 
         let without = |these: &[(&str, &str)]| {

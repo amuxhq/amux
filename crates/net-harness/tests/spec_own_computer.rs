@@ -350,7 +350,7 @@ async fn uninstalling_amux_says_what_its_sandboxes_hold_and_leaves_nothing_of_th
     assert_eq!(
         app_core::sandboxes::once::go_with_amux(false, &going, &agents),
         [
-            "This computer has 1 sandbox. It and its chats go too.",
+            "This computer has 1 sandbox. It and its chats will be deleted too.",
             "Work in it isn’t pushed: open-the-shop.",
         ]
     );

@@ -36557,7 +36557,7 @@ pub enum AcpNoticeKind {
     Unspecified = 0,
     /// The agent's own notice.
     Agent = 1,
-    /// The model refused to go on; the turn is over.
+    /// The model refused to continue; the turn is over.
     Refusal = 2,
     /// The turn reached the model's token limit.
     MaxTokens = 3,

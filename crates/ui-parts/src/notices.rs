@@ -33,7 +33,7 @@ pub fn not_started(why: &WhyNot) -> String {
             format!("It wasn’t started: {device} can’t be reached.")
         }
         WhyNot::Lost => "No answer came, so it may or may not have started.".to_owned(),
-        WhyNot::NotKnown => "It isn’t known whether it started.".to_owned(),
+        WhyNot::NotKnown => "amux can’t tell whether it started.".to_owned(),
     }
 }
 

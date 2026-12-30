@@ -43,7 +43,7 @@ pub enum ReportsAct {
     Close,
     /// Yes, with what was written.
     ThrowAway,
-    /// No, go on writing.
+    /// No, keep writing.
     GoOn,
     /// Write this device's records to a file to share.
     Export,

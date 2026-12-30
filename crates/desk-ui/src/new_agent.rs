@@ -297,7 +297,7 @@ fn start_points(profile: &ByteKey, from: &StartFromView, keys: Option<&KeysWante
     let line = |at: &StartRow| found(&at.name, at.detail.as_ref(), at.chosen, &at.pick);
     let mut rows: Vec<El<Do>> = from.branches.iter().map(line).collect();
     if !from.pull_requests.is_empty() {
-        rows.push(titled("Carry On with a Pull Request"));
+        rows.push(titled("Continue a Pull Request"));
         rows.extend(from.pull_requests.iter().map(line));
     }
     rows.extend(from.typed.iter().map(line));

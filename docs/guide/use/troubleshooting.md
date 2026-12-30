@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: What to check when amux isn't running, a device is out of reach, or an agent can't carry on, and how to send a report.
+description: What to check when amux isn't running, a device is out of reach, or an agent can't continue, and how to send a report.
 sidebar:
   order: 8
 ---
@@ -184,7 +184,7 @@ amux starts afresh there: what it kept in the old folder, your pairings
 and your agents' history, stays behind, so this is best done before you've
 set much up.
 
-## An agent can't carry on
+## An agent can't continue
 
 The line under an agent's name, and the box where you type to it or the chat
 just above it, say what's in the way:

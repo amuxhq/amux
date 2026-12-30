@@ -67,9 +67,9 @@ pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
     let sign_in = maybe(view.sign_in.as_ref(), |it| notice_panel(look, it));
     let start = maybe(chat.start.as_ref(), |start| {
-        let title = "It isn’t known whether the agent started".to_owned();
+        let title = "amux can’t tell whether the agent started".to_owned();
         let detail = format!(
-            "The connection dropped before {} answered. If it did start, this chat carries on.",
+            "The connection dropped before {} answered. If it did start, it will show up here.",
             device(chat)
         );
         let again = button(look, "Try Again", Tone::First, offer(&start.try_again));

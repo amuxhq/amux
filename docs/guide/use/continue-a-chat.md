@@ -6,7 +6,7 @@ sidebar:
 ---
 
 Chats you had with Claude Code, Codex, Antigravity or OpenCode before amux, or
-outside it, can carry on in amux. amux continues a **copy**: the original is
+outside it, can continue in amux. amux continues a **copy**: the original is
 left exactly as it was, so you can still open it where you started it. What
 you do there afterwards doesn't come into amux.
 
@@ -16,7 +16,7 @@ The **Repositories** step offers to bring in your recent chats, ticked: those
 from the last 30 days in the repositories you keep, up to the ten most recent,
 whichever agent they were with. They join your other agents, in order of when
 you last used them, on every device. Open one to read it. Each agent sleeps
-until you write to it, then carries on from there, on this device or from your
+until you write to it, then continues from there, on this device or from your
 phone.
 
 An agent you aren't signed in to is left out. OpenCode lists one folder's chats

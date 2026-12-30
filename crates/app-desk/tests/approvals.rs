@@ -805,7 +805,7 @@ fn a_command_is_read_whole_before_it_is_run() {
         run.folder = "/home/jo".to_owned();
     }
     desk.waits(&[elsewhere]);
-    let unusual = "Not the one your own terminal would start";
+    let unusual = "Your own terminal would run a different program";
     assert_eq!(desk.beside("Starts"), unusual);
     assert_eq!(desk.lines()[1], "In: /home/jo, on mac");
 }
@@ -866,7 +866,8 @@ fn what_a_sandbox_says_of_a_script_is_not_taken_for_compared() {
         (script.said, script.warns)
     };
     use wire::ScriptStanding::{NotInGit, Same, Unknown};
-    let vouches = "An agent has the run of its sandbox, so amux can’t vouch for a script there.";
+    let vouches =
+        "Agents can change any file in a sandbox, so read this script before you allow it.";
     for (number, standing) in [(1, Same), (2, Unknown)] {
         assert_eq!(stands(number, standing), (vouches.to_owned(), false));
     }

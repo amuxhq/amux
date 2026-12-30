@@ -765,7 +765,7 @@ mod tests {
             };
             with_its_worktree(&agent, &preview)
         };
-        let goes = "Its .env isn’t the same as your checkout’s, and goes with it.";
+        let goes = "Its .env differs from the one in your checkout, and will be deleted with it.";
         let stays = "Its worktree stays in /srv/worktrees/shop/fix, with 1 uncommitted file.";
         assert_eq!(said(true, 0, &[]), (None, None));
         assert_eq!(said(true, 0, &[".env"]), (Some(goes.to_owned()), None));

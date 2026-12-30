@@ -651,8 +651,8 @@ impl NewAgent {
         let (mark, name, detail) = match in_the_cloud {
             true => (PlaceMark::Add, "Add a Provider…", None),
             false => {
-                let goes_on = "Goes on with your devices off".to_owned();
-                (PlaceMark::Cloud, "In the Cloud…", Some(goes_on))
+                let keeps_running = "Keeps running when your devices are off".to_owned();
+                (PlaceMark::Cloud, "In the Cloud…", Some(keeps_running))
             }
         };
         let of_a_folder = self.page.folder.is_some() && self.page.repository.is_none();
@@ -801,7 +801,7 @@ impl NewAgent {
         let named = named.filter(|_| called.is_none()).map(|named| {
             let (name, detail) = match &named {
                 StartPoint::PullRequest(number) => {
-                    (format!("#{number}"), "Carry on with this pull request")
+                    (format!("#{number}"), "Continue this pull request")
                 }
                 _ => {
                     let name = self.searching.words().text.trim().to_owned();

@@ -182,7 +182,7 @@ impl Room {
     }
 
     /// What must be left on the disk beside `mib` of memory: room to save all
-    /// of it, and one `part`th of the disk to go on writing to.
+    /// of it, and one `part`th of the disk to keep writing to.
     fn keeps(&self, mib: u64, part: u64) -> u64 {
         mib * MIB + self.disk_bytes / part
     }

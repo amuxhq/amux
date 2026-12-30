@@ -7,7 +7,7 @@ sidebar:
 
 amux updates itself. About once an hour it checks for a new release, and when
 there is one it downloads it, checks it, and restarts onto it. Your agents keep
-running throughout: each agent is its own process, so it carries on with its
+running throughout: each agent is its own process, so it continues its
 turn while amux restarts, and your devices catch up a moment later.
 
 You don't need to do anything. If you want to know where things stand, run:
@@ -45,7 +45,7 @@ can start, message or stop agents on the other. Updating the one left behind
 fixes it: run `amux update` on that device, or update the app. From 0.11.0
 on, newer and older versions work together.
 
-An agent that was running when its device updated carries on with its
+An agent that was running when its device updated continues its
 conversation and its work, but its amux tools stop working: it can't list
 the fleet, message another agent, or start or settle subagents. It gets them
 back when it's resumed, so settle it and resume it:
@@ -104,7 +104,7 @@ update a little before or after it.
 ## If an update doesn't start
 
 If a new version fails to start three times in a row, amux puts the previous
-version back by itself and carries on with it. It won't try that release again
+version back by itself and keeps running it. It won't try that release again
 on its own. `amux status` says when this has happened, and
 `amux update --retry` tries the release again.
 

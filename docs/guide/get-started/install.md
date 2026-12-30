@@ -134,7 +134,7 @@ until you do it or dismiss it.
    agents offer these first. **+ Add a repository…** adds another; **Enter**
    finishes. Below them, ticked, is an offer to bring in your most recent
    chats from the repositories ticked, up to ten, whichever agent they were
-   with, so you can carry on with them here or from your phone. See
+   with, so you can continue them here or from your phone. See
    [Continue a chat](../use/continue-a-chat.md).
 
 Over SSH your phone may well be on another network, so the account step comes

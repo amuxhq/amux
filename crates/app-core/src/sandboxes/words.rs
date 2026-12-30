@@ -95,8 +95,8 @@ impl ProviderKind {
                  prepares. Its Developer plan has no monthly fee and holds more.",
             ),
             Self::E2b => Some(
-                "The free plan allows 8 GB at most, and stops a sandbox after an hour; it goes on \
-                 when one of your devices is on.",
+                "The free plan allows up to 8 GB. It pauses a sandbox after an hour, and amux \
+                 resumes it when one of your devices is on.",
             ),
             Self::Boat => Some(
                 "Programs left running stop about ten minutes after a sandbox sleeps. Whatever is \
@@ -128,8 +128,8 @@ pub(super) const KEY_IS_SHARED: &str = "Your devices share the key. Sandboxes ne
 pub(super) const READS_EVERYTHING: &str =
     "An agent can read everything in its sandbox, your sign-ins and shared files included.";
 pub(crate) const WHERE: &str = "Where should sandboxes run?";
-pub(crate) const THEY_GO_ON: &str =
-    "They go on with your devices off. The company charges you for the machines.";
+pub(crate) const THEY_KEEP_RUNNING: &str =
+    "They keep running when your devices are off. The provider bills you for the machines.";
 
 pub(super) fn cloud_needs_pro(company: &str) -> String {
     format!(
@@ -202,7 +202,7 @@ pub(super) fn turning_off_deletes(count: usize, used_gb: u32, unpushed: usize) -
         gb => format!(", and frees {gb} GB"),
     };
     let work = match (unpushed, count) {
-        (0, _) => format!("Work in {whose} that isn’t pushed goes too."),
+        (0, _) => format!("Unpushed work in {whose} is deleted too."),
         (_, 1) => "Work in it isn’t pushed:".to_owned(),
         (unpushed, _) => format!("Work in {unpushed} of them isn’t pushed:"),
     };
@@ -293,10 +293,10 @@ pub(super) fn short_of_memory(computer: &str) -> String {
 }
 
 pub(super) fn paused(computer: &str) -> String {
-    format!("Paused until {computer} has memory.")
+    format!("Paused: {computer} is low on memory.")
 }
 
-pub(super) const GOES_ON: &str = "It goes on by itself, where it was.";
+pub(super) const CONTINUES: &str = "It continues from where it stopped once there’s enough.";
 
 /// `computer` begins the sentence.
 pub(super) fn disk_nearly_full(computer: &str) -> String {
@@ -304,15 +304,15 @@ pub(super) fn disk_nearly_full(computer: &str) -> String {
 }
 
 pub(super) fn sleep_until_free(wanted_gb: u32, used_gb: u32) -> String {
-    format!("Sandboxes sleep until {wanted_gb} GB is free. They use {used_gb} GB.")
+    format!("Sandboxes stay asleep until {wanted_gb} GB is free. They’re using {used_gb} GB.")
 }
 
 /// They have what their person gave them of the disk.
 pub(super) fn disk_used_up(disk_gb: u32) -> String {
-    format!("Sandboxes use all {disk_gb} GB of disk they may.")
+    format!("Sandboxes have used all {disk_gb} GB you allow.")
 }
 
-pub(super) const MORE_DISK: &str = "This starts when one is deleted, or they may use more.";
+pub(super) const MORE_DISK: &str = "To start this one, delete a sandbox or allow more.";
 
 /// Puts the chat called `name` to sleep.
 pub(super) fn sleep(name: &str) -> String {
@@ -462,7 +462,7 @@ pub(super) fn still_there(company: &str) -> String {
 }
 
 pub(super) fn lost(provider: &str) -> String {
-    format!("{} What wasn’t pushed is gone.", gone(provider))
+    format!("{} Anything that wasn’t pushed is lost.", gone(provider))
 }
 
 pub(super) fn not_set_up(repository: &str) -> String {
@@ -494,8 +494,8 @@ pub(super) const GETTING_READY: &str = "Getting new sandboxes ready";
 /// There is a script and no copy of what it did.
 pub(super) const SETS_ITSELF_UP: &str = "Each new sandbox sets it up";
 
-pub(super) const NONE_KEPT: &str =
-    "Each new sandbox sets it up. One couldn’t be kept ready; amux tries again in a day.";
+pub(super) const NONE_KEPT: &str = "Each new sandbox runs the setup itself. amux couldn’t keep one \
+                                    ready, and will try again in a day.";
 
 /// Before why.
 pub(super) const NOT_SET_UP: &str = "Couldn’t be set up.";
@@ -571,26 +571,26 @@ pub(super) fn nobody_knows(count: usize, provider: &str) -> String {
         1 => "1 sandbox".to_owned(),
         count => format!("{count} sandboxes"),
     };
-    format!("{sandboxes} on {provider} that none of your devices knows")
+    format!("{sandboxes} on {provider} that none of your devices recognise")
 }
 
 /// What becomes of `count` sandboxes in an account that is disconnected.
-pub(super) fn you_go_on_paying(count: usize, company: &str) -> String {
+pub(super) fn you_still_pay(count: usize, company: &str) -> String {
     let (stay, them) = match count {
         0 => return format!("None of your sandboxes are in your {company} account."),
         1 => ("1 sandbox stays".to_owned(), "it"),
         count => (format!("{count} sandboxes stay"), "them"),
     };
     format!(
-        "{stay} in your {company} account. You may go on paying {company} for {them}, and amux \
+        "{stay} in your {company} account. You may still be paying {company} for {them}, and amux \
          can’t reach {them} until you connect again."
     )
 }
 
-pub(super) const FORGETS: &str = "The agent in the next sandbox works it out again, and asks you. \
-                                  Sandboxes you have stay as they are.";
+pub(super) const FORGETS: &str = "The agent in the next sandbox will work out the setup again and \
+                                  ask you. Your existing sandboxes don’t change.";
 pub(super) const THESE_GO: &str =
-    "These go 28 days after you settle them, once everything is pushed.";
+    "Deleted 28 days after you settle them, once everything is pushed.";
 
 /// The question before all of a provider's go.
 pub(super) fn delete_all(count: usize, provider: &str) -> String {
@@ -807,7 +807,7 @@ pub(crate) fn pushed(at_ms: i64, now: &jiff::Zoned) -> String {
     format!("Pushed {when}")
 }
 
-pub(crate) const GIT_HAS_NOT: &str = "Files Git doesn’t have";
+pub(crate) const GIT_HAS_NOT: &str = "Files that aren’t in Git";
 pub(super) const GIT_HAS: &str = "A branch has this file in Git. Its sandbox uses that one.";
 
 /// Asked of a pull request before its code runs. It is `known` when the
@@ -926,8 +926,8 @@ pub(super) fn go_with_amux(
     };
     let mut lines = vec![match count {
         0 => return Vec::new(),
-        1 => format!("{here} has 1 sandbox. It and its chats go too."),
-        count => format!("{here} has {count} sandboxes. They and their chats go too."),
+        1 => format!("{here} has 1 sandbox. It and its chats will be deleted too."),
+        count => format!("{here} has {count} sandboxes. They and their chats will be deleted too."),
     }];
     if !lost.is_empty() {
         let which = match count {
@@ -950,7 +950,7 @@ pub(super) fn go_with_amux(
 
 pub(crate) const CHECKING: &str = "Checking for work that isn’t pushed…";
 pub(crate) const NOTHING_UNPUSHED: &str = "Everything in it is pushed.";
-pub(crate) const LOSES: &str = "This isn’t pushed, and goes with the sandbox:";
+pub(crate) const LOSES: &str = "This isn’t pushed, and will be deleted with the sandbox:";
 pub(crate) const CANNOT_LOOK: &str =
     "amux couldn’t look inside, so there may be work in it that isn’t pushed.";
 
@@ -1100,17 +1100,17 @@ pub(super) fn changed(at_ms: i64, by_an_agent: bool, now: &jiff::Zoned) -> Strin
 pub(super) fn removes(of: &SharedText) -> String {
     match of {
         SharedText::File { repository: at, .. } => format!(
-            "Sandboxes of {} no longer get it, and those that have it lose it. The file on your \
+            "It’s removed from every sandbox for {}, and new ones won’t get it. The file on your \
              computer isn’t touched.",
             repository(at)
         ),
         SharedText::Instructions => {
-            "Sandboxes no longer get them, and those that have them lose them. The files on your \
+            "They’re removed from every sandbox, and new ones won’t get them. The files on your \
              computers stay as they are."
                 .to_owned()
         }
         SharedText::Skill(_) => {
-            "Sandboxes no longer get it, and those that have it lose it. The files on your \
+            "It’s removed from every sandbox, and new ones won’t get it. The files on your \
              computers stay as they are."
                 .to_owned()
         }
@@ -1127,7 +1127,7 @@ pub(super) fn proposes(repository: &str, changes: bool) -> String {
 /// What comes of a yes to a proposed setup. `new_on` is the computer in hand,
 /// for a repository's first: it is not said of each change after it.
 pub(super) fn comes_of_it(repository: &str, new_on: Option<wire::ThisComputer>) -> String {
-    let done = format!("Every later sandbox of {repository} starts with it done");
+    let done = format!("New sandboxes for {repository} start with this already done");
     match new_on {
         Some(this) => format!("{done}. It’s one script for {} and the cloud", this.within),
         None => done,
@@ -1233,14 +1233,14 @@ mod tests {
         assert_eq!(
             go_with_amux(true, 7, &two, &[]),
             [
-                "This Mac has 7 sandboxes. They and their chats go too.",
+                "This Mac has 7 sandboxes. They and their chats will be deleted too.",
                 "Work in 2 of them isn’t pushed: Upgrade to Next 17, Tax rules for Norway.",
             ]
         );
         assert_eq!(
             go_with_amux(false, 1, &[], &["Resize the photos"]),
             [
-                "This computer has 1 sandbox. It and its chats go too.",
+                "This computer has 1 sandbox. It and its chats will be deleted too.",
                 "amux couldn’t look inside Resize the photos, so there may be work that isn’t \
                  pushed.",
             ]
@@ -1320,7 +1320,7 @@ mod tests {
         );
         assert_eq!(
             of(1, 0, 0),
-            "This deletes its sandbox and its chats. Work in it that isn’t pushed goes too."
+            "This deletes its sandbox and its chats. Unpushed work in it is deleted too."
         );
         let work = wire::UnpushedCount {
             changed_files: 2,

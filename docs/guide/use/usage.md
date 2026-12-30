@@ -43,7 +43,7 @@ what each one charged **Today** and in the last **7 days**. The terminal shows t
 
 - **boat** sells hours by the month: a bar shows how many are left of the ones
   in your plan, and when they reset. It turns to a warning only when they would
-  run out before then, or are used up. boat may let you go on after that from
+  run out before then, or are used up. boat may let you continue after that from
   what you've paid in, which amux can't see.
 - **Fly Sprites and E2B** charge by use, and say how much you used but not what
   it costs. amux works that out from their price lists, so it says **About,

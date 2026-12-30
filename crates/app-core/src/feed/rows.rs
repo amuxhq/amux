@@ -469,7 +469,7 @@ pub enum Placement {
 pub enum NoticeReason {
     /// The agent's own words.
     Agent,
-    /// The model refused to go on; the turn is over.
+    /// The model refused to continue; the turn is over.
     Refusal,
     /// The turn reached the model's limit on tokens.
     MaxTokens,

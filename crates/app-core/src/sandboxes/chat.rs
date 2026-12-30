@@ -453,7 +453,7 @@ impl Known<'_> {
             SandboxTrouble::TooManyAwake => self.waits_for_a_place(profile, sandbox, sandboxes),
             SandboxTrouble::Paused => Notice {
                 title: words::paused(&self.computer(&sandbox.sandbox_provider_id, false)),
-                detail: Some(words::GOES_ON.to_owned()),
+                detail: Some(words::CONTINUES.to_owned()),
                 waits: true,
                 ..Notice::default()
             },

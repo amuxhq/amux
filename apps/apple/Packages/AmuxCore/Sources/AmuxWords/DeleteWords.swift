@@ -62,12 +62,12 @@ public enum DeleteWords {
 
     /// What becomes of the workspace's branch: the host deletes one with no
     /// commits of its own and keeps any other. "The branch fix-scroll keeps
-    /// its 3 commits.", or "goes too, since nothing was committed to it.";
+    /// its 3 commits.", or "is deleted too, since nothing was committed to it.";
     /// when the host could not count them, words true either way.
     public static func branch(_ goes: WorkspaceGoes) -> String? {
         guard let branch = goes.branch else { return nil }
         switch goes.branchCommits {
-        case 0?: return String(localized: "The branch \(branch) goes too, since nothing was committed to it.")
+        case 0?: return String(localized: "The branch \(branch) is deleted too, since nothing was committed to it.")
         case 1?: return String(localized: "The branch \(branch) keeps its 1 commit.")
         case let commits?: return String(localized: "The branch \(branch) keeps its \(commits) commits.")
         case nil: return String(localized: "The branch \(branch) stays if anything was committed to it.")

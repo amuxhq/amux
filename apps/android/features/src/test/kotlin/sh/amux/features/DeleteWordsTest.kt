@@ -40,7 +40,7 @@ class DeleteWordsTest {
             uncommitted = null,
         )
         assertEquals(
-            "The branch fix-scroll goes too, since nothing was committed to it.",
+            "The branch fix-scroll is deleted too, since nothing was committed to it.",
             DeleteWords.branch(counted(0)),
         )
         assertFalse(DeleteWords.branchKept(counted(0)))

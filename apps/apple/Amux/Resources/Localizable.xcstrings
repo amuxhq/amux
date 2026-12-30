@@ -1928,26 +1928,26 @@
         }
       }
     },
-    "The agent that started it carries on without it.": {
+    "The agent that started it continues without it.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The agent that started it carries on without it."
+            "value": "The agent that started it continues without it."
           }
         }
       }
     },
-    "The branch %@ goes too, since nothing was committed to it.": {
+    "The branch %@ is deleted too, since nothing was committed to it.": {
       "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/DeleteWords.swift.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The branch %@ goes too, since nothing was committed to it."
+            "value": "The branch %@ is deleted too, since nothing was committed to it."
           }
         }
       }

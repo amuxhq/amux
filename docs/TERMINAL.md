@@ -404,11 +404,12 @@ Enter on a row opens its chat. From top to bottom:
 A subagent Claude or Codex runs has no composer to type in: in its place a box says `Claude runs this subagent ·
 it takes no messages` (or Codex), with the model on its edge, and nothing typed lands and Enter sends nothing. Where
 the provider stops one subagent on request (Claude and Codex, while it runs), the key line offers `ctrl+x
-stop`, which asks first in the Stop window (`Stop <name>? Its parent carries on.`), as a background job's stop does;
-the box then reads `Stopping…` until it ends, or the provider's refusal in red (`Could not stop it: …`) with Stop
-offered again. A subagent's asks take the box
-as any ask does, with `ctrl+x stop` in place of `ctrl+x interrupt`. Its header has no `[Diff]`: its changes are its
-parent's.
+stop`, which asks first in the Stop window (`Stop <name>? The agent that started
+it continues without it.`), as a background job's stop does; the box then reads
+`Stopping…` until it ends, or the provider's refusal in red (`Could not stop it:
+…`) with Stop offered again. A subagent's asks take the box as any ask does, with
+`ctrl+x stop` in place of `ctrl+x interrupt`. Its header has no `[Diff]`: its
+changes are its parent's.
 
 The composer takes a draft at any time. Enter sends while the chat is current and the agent is live; while the
 agent works it queues the prompt behind the running turn; when the agent has exited it resumes it with the draft as

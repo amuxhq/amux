@@ -891,7 +891,9 @@ fn delete_sentences(name: &str, warning: Option<&DeleteWarning>) -> Vec<String> 
     };
     if let Some(branch) = goes.branch.as_ref() {
         sentences.push(match goes.branch_commits {
-            Some(0) => format!("The branch {branch} goes too, since nothing was committed to it."),
+            Some(0) => {
+                format!("The branch {branch} is deleted too, since nothing was committed to it.")
+            }
             Some(1) => format!("The branch {branch} keeps its 1 commit."),
             Some(commits) => format!("The branch {branch} keeps its {commits} commits."),
             None => format!("The branch {branch} stays if anything was committed to it."),
@@ -1167,7 +1169,7 @@ fn second_words(
             host => host,
         };
         return Some((
-            format!("settle held · it goes when {host} is back · x cancels"),
+            format!("will settle when {host} is back · x cancels"),
             theme.warning(),
         ));
     }

@@ -83,7 +83,7 @@ A change applies to the next agent you start or resume. An agent that's
 already running keeps going as it started.
 
 If an entry can't be used, because it has no command, a value of the wrong
-type or a taken id, amux skips that entry and carries on. The reason goes
+type or a taken id, amux skips that entry and continues. The reason goes
 in amux's log and is printed by `amux config edit`.
 
 ## What's different about these agents

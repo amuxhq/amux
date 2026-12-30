@@ -138,7 +138,7 @@ pub async fn uninstall(
     let asks = asks.join("\n");
     if !asks.is_empty() {
         if !yes && !std::io::stdin().is_terminal() {
-            bail!("{asks}\nNothing was removed; with --yes, amux goes on.");
+            bail!("{asks}\nNothing was removed; with --yes, amux continues.");
         }
         println!("{asks}");
         if !yes && !ask_no("Uninstall? [y/N] ")? {

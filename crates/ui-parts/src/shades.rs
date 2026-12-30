@@ -17,7 +17,7 @@ pub const LIT: Shade = Shade::hex(0xC1C1C2, 0x404040);
 pub const THUMB: Shade = Shade::hex(0xFFFFFF, 0x3A3A3A);
 
 pub const TEXT: Shade = Shade::hex(0x18181B, 0xF5F5F5);
-pub const ACCENT: Shade = Shade::hex(0x2563EB, 0x3E7BEE);
+pub const ACCENT: Shade = Shade::hex(0x2563EB, 0x4480EF);
 /// The agent waits for the person.
 pub const YOU: Shade = Shade::hex(0x2563EB, 0x6EA8FE);
 /// Something is as it should be.

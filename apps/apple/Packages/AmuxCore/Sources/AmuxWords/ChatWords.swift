@@ -205,7 +205,7 @@ public enum ChatWords {
     }
 
     /// What stopping a subagent from its own chat leaves alone.
-    public static let stopSubagentLeaves = String(localized: "The agent that started it carries on without it.")
+    public static let stopSubagentLeaves = String(localized: "The agent that started it continues without it.")
 
     /// "4 subagents".
     public static func subagentGroup(_ count: UInt32) -> String {

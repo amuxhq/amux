@@ -192,7 +192,7 @@ internal object ChatWords {
     fun stopJob(command: String): String = "Stop ${firstLine(command)}?"
 
     /** What stopping a subagent from its own chat leaves alone. */
-    const val STOP_SUBAGENT_LEAVES: String = "The agent that started it carries on without it."
+    const val STOP_SUBAGENT_LEAVES: String = "The agent that started it continues without it."
 
     private const val PASTED_TEXT: String = "Pasted text"
 }

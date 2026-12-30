@@ -532,7 +532,7 @@ pub fn notice(reason: NoticeReason, title: &str, text: &str) -> (String, String)
     if text.trim().is_empty() {
         let said = match reason {
             NoticeReason::Agent => "",
-            NoticeReason::Refusal => "The model refused to go on",
+            NoticeReason::Refusal => "The model refused to continue",
             NoticeReason::MaxTokens => "The turn reached the model’s token limit",
             NoticeReason::MaxTurnRequests => "The turn reached its limit on model requests",
         };

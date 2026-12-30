@@ -319,7 +319,9 @@ fn worktree(goes: &WorkspaceGoes) -> String {
 fn branch(goes: &WorkspaceGoes) -> Option<String> {
     let branch = goes.branch.as_ref()?;
     Some(match goes.branch_commits {
-        Some(0) => format!("The branch {branch} goes too, since nothing was committed to it."),
+        Some(0) => {
+            format!("The branch {branch} is deleted too, since nothing was committed to it.")
+        }
         Some(1) => format!("The branch {branch} keeps its 1 commit."),
         Some(commits) => format!("The branch {branch} keeps its {commits} commits."),
         None => format!("The branch {branch} stays if anything was committed to it."),

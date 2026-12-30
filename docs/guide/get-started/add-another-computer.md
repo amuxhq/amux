@@ -143,7 +143,7 @@ holding, and the other device waits:
 
 amux runs the tool's own sign-in, and what comes of it stays on that device. You
 have half an hour, and your phone may lose its connection meanwhile: press
-**Sign In** again and it goes on where it was.
+**Sign In** again and it continues where it was.
 
 [Sandboxes](../use/sandboxes.md#sign-in) have sign-ins of their own, one for all of
 them. You give those on the **Sandboxes** page.

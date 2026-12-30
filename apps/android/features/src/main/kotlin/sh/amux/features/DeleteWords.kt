@@ -77,7 +77,7 @@ internal object DeleteWords {
     fun branch(goes: WorkspaceGoes): String? {
         val branch = goes.branch ?: return null
         return when (val commits = goes.branchCommits?.toInt()) {
-            0 -> "The branch $branch goes too, since nothing was committed to it."
+            0 -> "The branch $branch is deleted too, since nothing was committed to it."
             1 -> "The branch $branch keeps its 1 commit."
             null -> "The branch $branch stays if anything was committed to it."
             else -> "The branch $branch keeps its $commits commits."

@@ -739,7 +739,7 @@ fn a_worktree_says_which_file_it_lacks_and_which_goes_changed() {
     };
     assert_eq!(
         copies.as_deref(),
-        Some("Its .env isn’t the same as your checkout’s, and goes with it.")
+        Some("Its .env differs from the one in your checkout, and will be deleted with it.")
     );
 }
 

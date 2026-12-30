@@ -77,7 +77,7 @@ item notice:3 notice final at=1800000000000 text="The model is slow today." AGEN
 ## 20 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"compactionId":"k1","sessionUpdate":"compaction_update","status":"completed"}}}}
 item compaction:k1 compaction final at=1800000000000 text="" before=? after=? automatic=false turn=2
 ## 21 fact {"channel":"rpc","json":{"id":"amux-prompt-7031","jsonrpc":"2.0","result":{"stopReason":"refusal"}}}
-item notice:4 notice final at=1800000000000 text="The model refused to go on." REFUSAL WARNING - turn=2
+item notice:4 notice final at=1800000000000 text="The model refused to continue." REFUSAL WARNING - turn=2
 snapshot said "Stopping."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=1200/200000 plan=[1:TASK_LIST_STATUS_IN_PROGRESS:"Run the tests",2:TASK_LIST_STATUS_PENDING:"Report"]
 turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[]

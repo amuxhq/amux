@@ -313,7 +313,7 @@ impl<'a> Known<'a> {
     /// What a person is told before the company `provider` is disconnected.
     pub(super) fn stay_when_disconnected(self, provider: &[u8]) -> String {
         let company = self.kind(provider).map_or("", ProviderKind::company);
-        words::you_go_on_paying(self.count_on(provider), company)
+        words::you_still_pay(self.count_on(provider), company)
     }
 
     /// How many sandboxes a provider has.
@@ -566,7 +566,7 @@ impl Sandboxes {
             ),
         };
         let disk_said = match held {
-            None => format!("As they fill. {} GB free", said.free_disk_gb),
+            None => format!("Used only as they fill. {} GB free", said.free_disk_gb),
             Some(held) => format!(
                 "{} GB in use. {} GB free",
                 held.used_disk_gb, said.free_disk_gb

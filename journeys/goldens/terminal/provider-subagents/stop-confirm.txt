@@ -29,6 +29,6 @@
   ● Dump the store's schema · <t>
   │   $ sqlite3 store.db .schema
 
-  Stop Read the store's migrations? Its parent carries on.
+  Stop Read the store's migrations? The agent that started it continues without it.
 
   enter stop   esc cancel                                                                        ctrl+a more

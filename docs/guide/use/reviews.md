@@ -90,7 +90,7 @@ Shift-click to take in more lines first and then comment; a file's header has
 a button that comments on the whole file. With lines selected you can also just
 start typing: the words begin the comment. From the keyboard, the arrow keys
 pick a line, Shift with them takes in more, and Return opens the comment; once
-it is saved the arrows go on from there.
+it is saved the arrows continue from there.
 
 Comments are saved on the agent's device as you write them. Until you send
 them they're drafts: you can change their words or delete them, and they

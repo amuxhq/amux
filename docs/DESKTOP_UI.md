@@ -202,7 +202,9 @@ middle, a page in it, and a card that opens over the rail.
    page are a `card`, whatever stands over the page is `RAISED` (the composer, a
    request, a notice, a sheet, a menu), and rows or code within that are set
    into it (`set_in`, `INSET`). A note only to be read stands on `WELL`, without
-   a line. What is chosen or on is in ink. The rest is there to use: buttons,
+   a line. A phone's `RAISED` and `SUNKEN` are its own, in `phone-ui/src/look.rs`:
+   lighter in the dark, since a chat scrolls behind them on black. What is
+   chosen or on is in ink. The rest is there to use: buttons,
    switches and rows in `controls.rs`, pages of settings in `forms.rs`, and
    sentences in `words/usage.rs`; use what is there before making another.
 4. **Something pressed** is `small_button("Redeem…", Tone::Quiet,

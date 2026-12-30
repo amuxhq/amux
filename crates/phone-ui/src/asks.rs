@@ -255,7 +255,7 @@ impl Ask<'_> {
                 column([why, answers(self.look, vec![drop, again])]).gap(12.0)
             }
             CardState::Dismissed => {
-                let why = "The agent exited with this open. Resume it to carry on.";
+                let why = "The agent exited before you answered. Resume it to continue.";
                 said(why.to_owned(), MUTED)
             }
         }

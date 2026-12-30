@@ -249,7 +249,7 @@ answer its questions, which show up there and, on home, on the row of the
 agent that started it, under **Needs you**.
 You can't message a subagent: Claude or Codex talks to it for you, and the
 box where you'd type says so. To stop it, press **Ctrl+X**, then Enter to
-confirm. The agent that started it carries on without it. Claude's own
+confirm. The agent that started it continues without it. Claude's own
 terminal app doesn't let amux stop a single subagent, so there it isn't
 offered.
 
@@ -433,7 +433,7 @@ still has it cached, so it isn't read again in full when you come back: with
 the 30-minute delay, a Codex agent compacts after 25 minutes and still
 suspends at 30, and a Claude agent compacts after 55 minutes and suspends
 right after. After the device restarts, agents that were idle stay that way
-until something reaches them, and one that was working carries on where it
+until something reaches them, and one that was working continues where it
 left off; its chat marks where with "Resumed · after the device restarted".
 
 Agents other than Claude and Codex, the ones amux knows and ones you add,

@@ -1793,7 +1793,7 @@ impl State {
                     StopReason::Cancelled => (Outcome::Interrupted, None),
                     StopReason::Refusal => (
                         Outcome::Completed,
-                        Some(ended(Notice::Refusal, "The model refused to go on.")),
+                        Some(ended(Notice::Refusal, "The model refused to continue.")),
                     ),
                     // A stop at a limit is not a failure: the turn ended
                     // there, and its notice says which limit.

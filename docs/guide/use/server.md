@@ -8,7 +8,7 @@ sidebar:
 amux runs just as well on a machine you never sit at: a Linux server, a cloud
 VM, a Mac mini in a cupboard, or a Windows PC under a desk. Your agents run there, and you start them,
 talk to them and review their work from your laptop and your phone. Your laptop
-can sleep, or leave the house, and the agents carry on.
+can sleep, or leave the house, and the agents keep running.
 
 ## Set it up
 
@@ -84,7 +84,7 @@ shell, where `claude`, `codex` and the tools your agents use are all found.
 Windows starts amux with your own environment, and amux also reads your
 user and system `Path` afresh, so a program you install there later is
 found by the next agent that starts
-([Troubleshooting](troubleshooting.md#an-agent-cant-carry-on)).
+([Troubleshooting](troubleshooting.md#an-agent-cant-continue)).
 
 `amux status` tells you whether amux is running and whether it starts at
 login.

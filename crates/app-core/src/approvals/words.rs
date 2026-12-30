@@ -25,14 +25,14 @@ pub(super) const CHOOSE_ANOTHER: &str = "Choose Another…";
 pub(super) const ADD_NEW: &str = "Add a New One…";
 pub(super) const PASTE_IT: &str = "Paste the Key…";
 pub(super) const IF_YOU_RAN_IT: &str = "Allow it if you just ran this.";
-pub(super) const NOT_THE_USUAL: &str = "Not the one your own terminal would start";
+pub(super) const NOT_THE_USUAL: &str = "Your own terminal would run a different program";
 /// Of the project's file that a command names, with what there is to look at.
 pub(super) const CHANGED: (&str, &str) = ("This script was changed on this branch.", "See Changes");
 pub(super) const NOT_IN_GIT: (&str, &str) = ("This script isn’t in Git.", READ_IT);
 pub(super) const NOT_COMPARED: (&str, &str) =
     ("This script couldn’t be compared with GitHub.", READ_IT);
 pub(super) const IN_A_SANDBOX: (&str, &str) = (
-    "An agent has the run of its sandbox, so amux can’t vouch for a script there.",
+    "Agents can change any file in a sandbox, so read this script before you allow it.",
     READ_IT,
 );
 pub(super) const READ_IT: &str = "Read It";

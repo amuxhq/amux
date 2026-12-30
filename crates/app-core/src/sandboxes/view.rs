@@ -720,7 +720,7 @@ impl Sandboxes {
                     // What there is to do with one is on their page.
                     group.rows.iter_mut().for_each(|row| row.menu.clear());
                     if group.rows.iter().all(|row| row.computer.is_none()) {
-                        group.foot = Some(words::THEY_GO_ON.to_owned());
+                        group.foot = Some(words::THEY_KEEP_RUNNING.to_owned());
                     }
                 }
             }
@@ -872,7 +872,7 @@ impl Sandboxes {
             Sheet::DeleteUnknownMachine { provider: id, .. } => {
                 sheet.title = "Delete This Sandbox?".to_owned();
                 sheet.words.push(format!(
-                    "Everything in it goes from {}. No device of yours knows what that is.",
+                    "Everything in it will be deleted from {}. None of your devices know what’s in it.",
                     provider(id)
                 ));
                 sheet.loses = true;

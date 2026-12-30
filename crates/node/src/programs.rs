@@ -294,6 +294,11 @@ impl ProfileRuntime {
         }
     }
 
+    /// This host's own sign-in to GitHub, as `gh` has it.
+    pub(crate) async fn github_token_here(&self) -> Option<String> {
+        github_token(&tool(&self.launch(), GITHUB)?).await
+    }
+
     pub(crate) async fn look_at_github(&self) {
         let github = match tool(&self.launch(), GITHUB) {
             Some(gh) => github(&gh).await,
@@ -421,7 +426,7 @@ impl ProfileRuntime {
     }
 }
 
-/// What `gh` says of itself, and of github.com. It is asked for no token.
+/// What `gh` says of itself, and of github.com.
 async fn github(gh: &Tool) -> GitHubOnHost {
     let asked = async |args: &[&str]| {
         let mut command = gh.command();
@@ -435,30 +440,32 @@ async fn github(gh: &Tool) -> GitHubOnHost {
     };
     let (version, token, account) = tokio::join!(
         asked(&["--version"]),
-        signed_in_to_github(gh),
+        github_token(gh),
         asked(&["config", "get", "user", "--host", "github.com"]),
     );
     let printed = version.unwrap_or_default();
     GitHubOnHost {
         installed: true,
-        signed_in: token,
-        account: account.filter(|_| token).unwrap_or_default(),
+        signed_in: token.is_some(),
+        account: account.filter(|_| token.is_some()).unwrap_or_default(),
         version: version::number(&printed).unwrap_or_default().to_owned(),
         newest_version: String::new(),
     }
 }
 
-/// Whether `gh` has a token, which is written to nobody.
-async fn signed_in_to_github(gh: &Tool) -> bool {
+/// What `gh` is signed in to github.com with, which is told to nobody.
+async fn github_token(gh: &Tool) -> Option<String> {
     let mut command = gh.command();
     let asked = command
         .args(["auth", "token", "--hostname", "github.com"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .kill_on_drop(true)
-        .status();
-    let asked = tokio::time::timeout(GITHUB_WITHIN, asked).await;
-    matches!(asked, Ok(Ok(status)) if status.success())
+        .output();
+    let said = tokio::time::timeout(GITHUB_WITHIN, asked)
+        .await
+        .ok()?
+        .ok()?;
+    let token = String::from_utf8_lossy(&said.stdout).trim().to_owned();
+    (said.status.success() && !token.is_empty()).then_some(token)
 }
 
 /// The newest version of `program`, from its own update check where it has

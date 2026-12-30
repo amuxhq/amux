@@ -189,6 +189,10 @@ latest first, but waits no more than three seconds for it: on a slow network
 the agent starts from what you fetched last. A branch or pull request you
 picked is always waited for.
 
+To list a private repository's pull requests for a new worktree, amux uses the
+GitHub sign-in of the device the repository is on. Sign in there with GitHub's
+`gh`, or from **Devices** on [any other device](../get-started/add-another-computer.md#sign-in-its-coding-tools).
+
 A subagent's worktree starts from the branch the agent that started it is on,
 unless that agent names another. In a [sandbox](sandboxes.md) it gets its files
 from the sandbox's own checkout.

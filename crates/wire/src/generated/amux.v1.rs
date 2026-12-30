@@ -12694,7 +12694,8 @@ pub struct ListStartPointsRequest {
 pub mod list_start_points_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Of {
-        /// A folder of this host's, for a new worktree there.
+        /// A folder of this host's, for a new worktree there. GitHub is asked with
+        /// this host's own `gh` sign-in.
         #[prost(string, tag = "1")]
         Folder(::prost::alloc::string::String),
         /// `github.com/acme/shop`, for a sandbox. Asked of the host the client is

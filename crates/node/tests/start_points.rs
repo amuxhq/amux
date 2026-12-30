@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use node::ProfileRuntime;
 use node::harness::{Calling, Served, served_as};
+use node::{Launch, ProfileRuntime};
 use prost::Message as _;
+use provider_fakes::dispatch::{self, Plan};
+use provider_fakes::sign_in::Vendor;
 use serde_json::{Value, json};
 use support::synthetic::quiet_launch;
 use support::*;
@@ -281,6 +283,56 @@ async fn a_private_repository_is_read_with_the_sign_in_sandboxes_have() {
     daemon.shutdown().await.unwrap();
 }
 
+/// A device whose `gh` is a pretend one, and what that is signed in with.
+fn launch_with_gh(install: &Install) -> (Launch, Vendor) {
+    let (vendor, bin) = (Vendor(install.path("vendor")), install.path("bin"));
+    std::fs::create_dir_all(&vendor.0).unwrap();
+    let plan = Plan::SignIn {
+        dir: vendor.0.clone(),
+    };
+    let fake = provider_fakes::binaries::path(dispatch::BINARY);
+    dispatch::install(&fake, &dispatch::program(&bin, "gh"), &plan).unwrap();
+    let launch = Launch {
+        provider_env: [("PATH".to_owned(), bin.display().to_string())].into(),
+        ..quiet_launch()
+    };
+    (launch, vendor)
+}
+
+/// A worktree is made on one device, and needs no sandbox to be set up.
+#[tokio::test]
+async fn a_folder_of_a_private_repository_is_read_with_the_sign_in_of_its_device() {
+    let (at, asked) = github(GitHub::Private).await;
+    let install = Install::new();
+    let root = checkout(&install);
+    let (mut launch, vendor) = launch_with_gh(&install);
+    launch.github_api = at;
+    let daemon = install.start("boot-1", launch).await;
+    let runtime = runtime(&daemon, &install);
+    // What sandboxes are signed in with is not for this.
+    sign_in_to_github(&runtime, "of-sandboxes");
+    let mut client = person(&runtime);
+    let folder = Of::Folder(root.to_string_lossy().into_owned());
+    let said = all(&mut client, folder.clone()).await;
+    let why = said[1].no_pull_requests.as_deref().unwrap_or_default();
+    assert!(
+        why.starts_with("If this repository is private, sign in with GitHub’s gh on ")
+            && why.ends_with(" to list pull requests."),
+        "{why}"
+    );
+    vendor.signed_in_to_github("made-up");
+    let said = all(&mut client, folder).await;
+    assert_eq!(said[1].pull_requests.len(), 3);
+    let asked = asked.lock().unwrap().clone();
+    let with = |token: &str| {
+        let token = format!("Bearer {token}");
+        asked.iter().any(|(_, with)| with.as_ref() == Some(&token))
+    };
+    assert!(with("made-up") && !with("of-sandboxes"), "{asked:?}");
+    drop((client, runtime));
+    daemon.shutdown().await.unwrap();
+}
+
 fn sign_in_to_github(runtime: &Arc<ProfileRuntime>, token: &str) {
     let sign_in = wire::SharedSignIn {
         sign_in: Some(wire::shared_sign_in::SignIn::Token(token.into())),
@@ -367,7 +419,7 @@ async fn a_silent_github_holds_up_no_branch_of_a_checkout() {
     let (at, _) = github(GitHub::Silent).await;
     let install = Install::new();
     let root = checkout(&install);
-    let mut launch = quiet_launch();
+    let (mut launch, _) = launch_with_gh(&install);
     launch.github_api = at;
     let daemon = install.start("boot-1", launch).await;
     let runtime = runtime(&daemon, &install);
@@ -398,7 +450,7 @@ async fn a_checkout_is_told_what_became_of_its_branches_and_an_agent_is_told_not
     let (at, _) = github(GitHub::Open).await;
     let install = Install::new();
     let root = checkout(&install);
-    let mut launch = quiet_launch();
+    let (mut launch, _) = launch_with_gh(&install);
     launch.github_api = at;
     let daemon = install.start("boot-1", launch).await;
     let runtime = runtime(&daemon, &install);

@@ -99,7 +99,8 @@ message TakeVaultsResponse {
 
 message ListStartPointsRequest {
   oneof of {
-    // A folder of this host's, for a new worktree there.
+    // A folder of this host's, for a new worktree there. GitHub is asked with
+    // this host's own `gh` sign-in.
     string folder = 1;
     // `github.com/acme/shop`, for a sandbox. Asked of the host the client is
     // attached to, which reads its own checkout where it has one and

@@ -48,11 +48,19 @@ impl Here {
     }
 }
 
+/// The sign-in GitHub is asked with.
+#[derive(Clone, Debug, Default)]
+struct AskedAs {
+    /// The device whose own it is; none for the one sandboxes have.
+    device: Option<String>,
+    signed_in: bool,
+}
+
 /// What the call answers with, of what is known by then.
 fn answer(
     here: Option<&Here>,
     there: Option<&OnGitHub>,
-    signed_in: bool,
+    asked_as: &AskedAs,
 ) -> ListStartPointsResponse {
     let default_branch = [
         there.map(|there| &there.default_branch),
@@ -101,19 +109,31 @@ fn answer(
     ListStartPointsResponse {
         branches: branches.into_iter().map(|(_, branch)| branch).collect(),
         pull_requests: there.map_or_else(Vec::new, |there| there.pull_requests.clone()),
-        no_pull_requests: trouble.map(|trouble| why(trouble, here.is_some(), signed_in)),
+        no_pull_requests: trouble.map(|trouble| why(trouble, here.is_some(), asked_as)),
         default_branch,
     }
 }
 
 /// Why pull requests are not listed, and without a checkout branches, in a
 /// person's words.
-fn why(trouble: Trouble, checkout: bool, signed_in: bool) -> String {
+fn why(trouble: Trouble, checkout: bool, asked_as: &AskedAs) -> String {
     let (missing, type_one) = match checkout {
         true => ("pull requests", "Type a pull request’s number."),
         false => (
             "branches and pull requests",
             "Type a branch, or a pull request’s number.",
+        ),
+    };
+    let signed_in = asked_as.signed_in;
+    let (the_sign_in, to_sign_in) = match &asked_as.device {
+        // Without gh there, Devices has no GitHub to sign in to.
+        Some(device) => (
+            format!("The GitHub sign-in on {device}"),
+            format!("sign in with GitHub’s gh on {device}"),
+        ),
+        None => (
+            "The GitHub sign-in for sandboxes".to_owned(),
+            "sign in to GitHub for sandboxes".to_owned(),
         ),
     };
     match trouble {
@@ -127,21 +147,21 @@ fn why(trouble: Trouble, checkout: bool, signed_in: bool) -> String {
         Trouble::Unreached => {
             format!("GitHub didn’t answer, so {missing} aren’t listed. {type_one}")
         }
-        Trouble::SignedOut => format!(
-            "The GitHub sign-in for sandboxes no longer works. Sign in again to list {missing}."
-        ),
-        Trouble::NotSeen if signed_in => {
-            format!("The GitHub sign-in for sandboxes can’t see this repository. {type_one}")
+        Trouble::SignedOut => {
+            format!("{the_sign_in} no longer works. Sign in again to list {missing}.")
         }
-        Trouble::NotSeen => format!(
-            "If this repository is private, sign in to GitHub for sandboxes to list {missing}."
-        ),
+        Trouble::NotSeen if signed_in => {
+            format!("{the_sign_in} can’t see this repository. {type_one}")
+        }
+        Trouble::NotSeen => {
+            format!("If this repository is private, {to_sign_in} to list {missing}.")
+        }
         Trouble::TooOften if signed_in => {
             format!("GitHub won’t answer for a while, so {missing} aren’t listed. {type_one}")
         }
         Trouble::TooOften => format!(
-            "GitHub answers little without a sign-in. Sign in to GitHub for sandboxes to list \
-             {missing}, or try again in an hour."
+            "GitHub answers little without a sign-in. To list {missing}, {to_sign_in}, or try \
+             again in an hour."
         ),
         Trouble::Refused => format!("GitHub wouldn’t list {missing}. {type_one}"),
     }
@@ -154,6 +174,11 @@ impl ProfileRuntime {
         self: &Arc<Self>,
         of: Of,
     ) -> Result<EventStream<ListStartPointsResponse>, wire::Error> {
+        // A worktree is made on this host, with what this host is signed in with.
+        let device = matches!(of, Of::Folder(_)).then(|| {
+            let edge = self.edge();
+            edge.map_or_else(|| "this device".to_owned(), |edge| edge.host_name())
+        });
         let (root, repository) = match of {
             Of::Folder(folder) => {
                 self.asked_about(Path::new(&folder));
@@ -166,19 +191,25 @@ impl ProfileRuntime {
                 (self.checkout_of(&repository), Some(repository))
             }
         };
-        let token = self.github_token();
-        let signed_in = token.is_some();
         // Asked while the checkout is read. Dropping the call leaves it to
         // end by itself, within seconds.
         let me = self.clone();
         let there = tokio::spawn(async move {
             let api = me.launch().github_api;
             let repository = repository.unwrap_or_default();
+            let token = match &device {
+                Some(_) => me.github_token_here().await,
+                None => me.github_token(),
+            };
             let there = github::read(&api, &repository, token.clone()).await;
-            if let Some(token) = token {
+            let asked_as = AskedAs {
+                signed_in: token.is_some(),
+                device,
+            };
+            if let (Some(token), None) = (token, &asked_as.device) {
                 me.heard_of_token(&token, there.trouble);
             }
-            there
+            (there, asked_as)
         });
         let here = match root {
             Some(root) => os::task::aside(move || Here::read(&root)).await.ok(),
@@ -186,13 +217,16 @@ impl ProfileRuntime {
         };
         let first = here
             .as_ref()
-            .map(|here| answer(Some(here), None, signed_in));
+            .map(|here| answer(Some(here), None, &AskedAs::default()));
         let whole = async move {
-            let there = there.await.unwrap_or_else(|_| OnGitHub {
-                trouble: Some(Trouble::Unreached),
-                ..OnGitHub::default()
+            let (there, asked_as) = there.await.unwrap_or_else(|_| {
+                let there = OnGitHub {
+                    trouble: Some(Trouble::Unreached),
+                    ..OnGitHub::default()
+                };
+                (there, AskedAs::default())
             });
-            answer(here.as_ref(), Some(&there), signed_in)
+            answer(here.as_ref(), Some(&there), &asked_as)
         };
         let said = stream::iter(first).chain(stream::once(whole));
         Ok(said.map(Ok).boxed())

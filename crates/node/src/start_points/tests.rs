@@ -40,7 +40,7 @@ fn what_github_has_is_joined_to_what_the_checkout_knows() {
         ("long gone", branch(20, None, Some("e"), 0)),
         ("ahead", branch(10, Some("f"), Some("g"), 1)),
     ]);
-    let alone = answer(Some(&here), None, false);
+    let alone = answer(Some(&here), None, &AskedAs::default());
     assert_eq!(alone.default_branch, "main");
     assert_eq!(
         said(&alone),
@@ -71,7 +71,7 @@ fn what_github_has_is_joined_to_what_the_checkout_knows() {
         },
         ..OnGitHub::default()
     };
-    let whole = answer(Some(&here), Some(&there), false);
+    let whole = answer(Some(&here), Some(&there), &AskedAs::default());
     assert_eq!(whole.default_branch, "trunk", "it was renamed");
     assert_eq!(
         said(&whole),
@@ -96,7 +96,7 @@ fn a_repository_of_thousands_of_branches_answers_the_newest() {
         .iter()
         .map(|(name, at)| (&**name, at.clone()))
         .collect();
-    let answer = answer(Some(&here(&many)), None, false);
+    let answer = answer(Some(&here(&many)), None, &AskedAs::default());
     assert_eq!(answer.branches.len(), MOST);
     assert_eq!(answer.branches[0].name, format!("b{}", MOST + 49));
 }

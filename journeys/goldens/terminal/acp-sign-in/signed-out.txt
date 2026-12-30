@@ -24,8 +24,8 @@
     Are you there?                                                                                   hh:mm
 
 
-  Locked isn’t signed in.
-    Run fake-acp login in the terminal, then send a message to try again.
+    Locked isn’t signed in.
+      Run fake-acp login in the terminal, then send a message to try again.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message locked                                                                                       │

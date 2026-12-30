@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use app_core::approvals::{KeyLine, KeyLineKind, KeyPick, KeySlot, KeyUse, KeyView};
+use app_core::approvals::{KeyLine, KeyLineKind, KeyOther, KeyPick, KeySlot, KeyUse, KeyView};
 use app_core::asks::{
     AskField, AsksAct, AsksView, FormEntry, FormFieldView, LinkView, PickOffer, QuestionOffers,
 };
@@ -399,9 +399,10 @@ impl Ask<'_> {
         });
         let slots = key.slots.iter();
         // What stands at the foot of the card is not here too.
-        let slots = slots
-            .filter(|slot| !is_bare(slot))
-            .map(|slot| self.key_slot(slot));
+        let slots = slots.filter(|slot| !is_bare(slot)).map(|slot| {
+            let other = slot.other.as_ref().filter(|_| other_key(key).is_none());
+            self.key_slot(slot, other)
+        });
         let slots: Vec<_> = slots.collect();
         let slots = maybe((!slots.is_empty()).then_some(slots), |slots| {
             column(slots).gap(12.0)
@@ -418,7 +419,7 @@ impl Ask<'_> {
         })
     }
 
-    fn key_slot(&self, slot: &KeySlot) -> El<Do> {
+    fn key_slot(&self, slot: &KeySlot, other: Option<&KeyOther>) -> El<Do> {
         let named = maybe((!slot.name.is_empty()).then_some(&slot.name), |name| {
             words(span(name.clone(), SMALL.weight(MEDIUM), TEXT))
         });
@@ -432,9 +433,7 @@ impl Ask<'_> {
             .lines
             .iter()
             .map(|it| self.key_field(slot.at, it, labelled));
-        let other = maybe(slot.other.as_ref(), |other| {
-            small(&other.label, &other.turn)
-        });
+        let other = maybe(other, |other| small(&other.label, &other.turn));
         column([named, picks].into_iter().chain(lines).chain([other])).gap(8.0)
     }
 
@@ -731,10 +730,10 @@ impl Ask<'_> {
                         }
                     }
                 }
-                let bare = view.key.iter().flat_map(|key| &key.slots);
-                let others = bare.filter(|slot| is_bare(slot));
-                let others = others.filter_map(|slot| slot.other.as_ref());
-                let others = others.map(|it| aside_button(&it.label, offer(&it.turn)));
+                let others = view.key.as_ref().and_then(other_key);
+                let others = others
+                    .into_iter()
+                    .map(|it| aside_button(&it.label, offer(&it.turn)));
                 let reply = aside_button("Reply Instead", offer(&view.reply));
                 let aside: Vec<_> = [reply]
                     .into_iter()
@@ -937,9 +936,18 @@ fn key_lines(key: &KeyView) -> El<Do> {
     .gap(6.0)
 }
 
-/// Its key is chosen, and all there is to do is to choose another.
+/// Its key is chosen, and nothing of it is left to show in the card.
 fn is_bare(slot: &KeySlot) -> bool {
     slot.picks.is_empty() && slot.lines.is_empty() && slot.name.is_empty()
+}
+
+/// The way to another key than the one asked about, which stands with the
+/// other ways on. Of several keys each has its own under it.
+fn other_key(key: &KeyView) -> Option<&KeyOther> {
+    match &key.slots[..] {
+        [only] => only.other.as_ref(),
+        _ => None,
+    }
 }
 
 fn key_line(it: &KeyLine) -> El<Do> {
@@ -990,7 +998,8 @@ fn key_pick(it: &KeyPick) -> El<Do> {
     .gap(9.0)
     .cross(Align::Start)
     .pad_xy(10.0, 8.0)
-    .fill(QUIET)
+    .fill(INSET)
+    .border(1.0, LINE)
     .round(CONTROL)
     .fade(faded(&does))
     .role(Role::RadioButton)

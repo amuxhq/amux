@@ -23,8 +23,8 @@
     Failed after <t> ›
     Invalid API key · Please run /login
 
-  Claude isn’t signed in on desk.
-    fake@example.com
+    Claude isn’t signed in on desk.
+      fake@example.com
     [Sign In]
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮

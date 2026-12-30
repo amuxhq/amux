@@ -9,5 +9,5 @@ heading Wants to run a command
 button More
 text cargo test
 button Reply Instead
-button Allow
 button Deny…
+button Allow

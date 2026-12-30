@@ -11,5 +11,5 @@ field Title | Reconnect flake in e2e
 button Team *: FOX
 text Estimate
 field Estimate | 3
-button Submit
 button Decline
+button Submit

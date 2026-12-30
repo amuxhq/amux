@@ -13,5 +13,5 @@ text Delete the old journal.
 heading Plan ready
 button More
 switch Switch to Accept edits
-button Approve
 button Send Back…
+button Approve

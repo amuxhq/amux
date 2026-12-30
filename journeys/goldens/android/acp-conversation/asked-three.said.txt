@@ -13,5 +13,5 @@ button More
 text rm -rf build
 button Always allow
 button Reply Instead
-button Allow
 button Deny…
+button Allow

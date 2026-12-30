@@ -11,5 +11,5 @@ field Title
 button Team *: Choose
 text Estimate
 field Estimate
-button Submit | Something is missing (off)
 button Decline
+button Submit | Something is missing (off)

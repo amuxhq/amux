@@ -11,5 +11,5 @@ field Title
 button Team *: Choose
 text Estimate
 field Estimate
-button Submit (off)
 button Decline
+button Submit (off)

@@ -8,5 +8,5 @@ button More
 text Grafana needs you to sign in before I can read its dashboards.
 text https://grafana.example.com/login
 button Open Link
-button I’m done
 button Decline
+button I’m done

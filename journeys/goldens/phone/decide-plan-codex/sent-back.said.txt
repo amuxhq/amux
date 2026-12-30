@@ -1,6 +1,8 @@
 button Back
 button planner-codex, work
 button More
+text Plan approved
+text Move the journal
 text 1.
 text Copy the journal to the new store.
 text 2.
@@ -29,5 +31,5 @@ text Compress rotated logs.
 text 3.
 text Delete logs older than a month.
 heading Plan ready
-button Approve
 button Send Back…
+button Approve

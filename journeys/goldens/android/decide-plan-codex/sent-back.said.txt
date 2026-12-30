@@ -27,5 +27,5 @@ text Compress rotated logs.
 text 3.
 text Delete logs older than a month.
 heading Plan ready
-button Approve
 button Send Back…
+button Approve

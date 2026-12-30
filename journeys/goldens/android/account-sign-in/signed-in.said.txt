@@ -18,3 +18,4 @@ switch Send Automatic Reports | Off, When amux catches its own bug or quits. Nev
 text Name, <device>
 button Fingerprint, <key> | Copies it
 heading Help
+button Contact Support

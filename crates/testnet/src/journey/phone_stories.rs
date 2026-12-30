@@ -3030,6 +3030,13 @@ fn signposts(journey: &PhoneJourney) -> Result<Vec<String>, String> {
 }
 
 fn push_wake(journey: &mut PhoneJourney) -> Proved {
+    // iOS leaves the app in front until what covers it has drawn, and the
+    // first launch of Settings on a new simulator takes seconds to. Launched
+    // here, it is ready to cover the app when the story puts that away.
+    simctl(
+        &["launch", &journey.udid, "com.apple.Preferences"],
+        Duration::from_secs(120),
+    )?;
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
     journey.tab(Tab::Agents)?;

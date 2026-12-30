@@ -283,10 +283,10 @@ fn parent(look: &Look, it: &RelatedAgent) -> El<Do> {
 /// The mark of an agent that waits on the person.
 fn needs_you(look: &Look) -> El<Do> {
     let side = look.grown(28.0).min(40.0);
-    middle(mark(icons::NEEDS_YOU, side * 0.6, ACCENT))
+    middle(mark(icons::NEEDS_YOU, side * 0.6, YOU))
         .size(side, side)
         .round(side / 2.0)
-        .fill(ACCENT.alpha(36, 36))
+        .fill(YOU.alpha(36, 36))
 }
 
 /// Ruled off from what is over it.
@@ -413,7 +413,7 @@ fn server(app: &FromApp, it: &ServerView) -> El<Do> {
     let look = app.look;
     let (with, icon_ink, ink) = match it.needs_auth {
         true => (icons::LOCK, MUTED, INK),
-        false => (icons::TRIANGLE_ALERT, REMOVED, REMOVED),
+        false => (icons::TRIANGLE_ALERT, FAILURE, FAILURE),
     };
     let named = says::server(it);
     let shown = said(look, &named, look.body, ink);
@@ -460,7 +460,7 @@ fn job(look: &Look, it: &JobLine, now_ms: i64) -> El<Do> {
         .press(offer(&it.stop));
     let row = Row::new(look, with, said(look, first, set, ink)).end(row([ran, stop]).gap(8.0));
     let refused = maybe(it.refused.as_ref(), |why| {
-        words(span(first_line(why).to_owned(), look.caption, REMOVED)).pads([
+        words(span(first_line(why).to_owned(), look.caption, FAILURE)).pads([
             0.0,
             IN,
             8.0,
@@ -489,7 +489,7 @@ fn subagent(look: &Look, it: &RelatedAgent) -> El<Do> {
     let side = look.grown(19.0).min(30.0);
     let end = match it.standing {
         Some(ChildStanding::Waiting) => needs_you(look),
-        Some(ChildStanding::Failed) => mark(icons::FAILED, side, REMOVED),
+        Some(ChildStanding::Failed) => mark(icons::FAILED, side, FAILURE),
         Some(ChildStanding::Away | ChildStanding::Offline) => mark(icons::OFFLINE, side, FAINT),
         Some(ChildStanding::Running | ChildStanding::Over) | None => nothing(),
     };
@@ -532,7 +532,7 @@ fn terminal(look: &Look, it: &TerminalItem) -> El<Do> {
     let ended = maybe(code, |code| {
         let (said, ink) = match code {
             0 => ("exited", FAINT),
-            _ => ("failed", REMOVED),
+            _ => ("failed", FAILURE),
         };
         words(span(said, look.detail, ink)).lines(1)
     });

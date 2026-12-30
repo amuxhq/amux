@@ -102,7 +102,7 @@ fn list(app: &FromApp, title: &str, all: Vec<Choice>) -> El<Do> {
 }
 
 fn one(look: &Look, it: Choice) -> El<Do> {
-    let ink = if it.warns { REMOVED } else { INK };
+    let ink = if it.warns { FAILURE } else { INK };
     let under = Some(it.under).filter(|it| !it.is_empty());
     choice(look, &it.name, under, ink, it.picked, stays(it.does))
 }

@@ -159,7 +159,12 @@ impl Patches {
 /// scrolled.
 fn boxed<A: Does>(look: &Look, lines: El<A>) -> El<A> {
     let shown = column([lines]).pad_xy(0.0, 8.0);
-    shown.fill(look.inset).round(look.round).clip().selects()
+    shown
+        .fill(look.inset)
+        .border(1.0, look.line)
+        .round(look.round)
+        .clip()
+        .selects()
 }
 
 fn rows(patch: &[FilePatch], colours: impl Fn(&FilePatch) -> HighlightedCode) -> Vec<Row> {

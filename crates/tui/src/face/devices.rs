@@ -331,6 +331,9 @@ fn device(doc: &mut Doc, row: &DeviceRow, open: bool, column: usize, now_ms: i64
         doc.offer("tools", &row.open);
         return;
     }
+    let names = row.tools.iter();
+    let names = names.map(|tool| crate::text::str_width(&tool.name)).max();
+    let column = column.max(names.unwrap_or(0) + 2 * MARGIN + 2);
     for tool in &row.tools {
         doc.line()
             .put(format!("  {}", tool.name), theme.muted())

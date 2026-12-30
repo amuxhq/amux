@@ -90,8 +90,8 @@ fn shade(ink: Ink) -> Shade {
     match ink {
         Ink::Quiet => MUTED,
         Ink::Faint => FAINT,
-        Ink::Failed => REMOVED,
-        Ink::Asks | Ink::You => ACCENT,
+        Ink::Failed => FAILURE,
+        Ink::Asks | Ink::You => YOU,
     }
 }
 
@@ -112,7 +112,7 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         false => mark(line.icon, look.grown(14.0).min(ICONS), shade(line.tint)),
     };
     let ink = match (line.failed, line.quiet) {
-        (true, _) => REMOVED,
+        (true, _) => FAILURE,
         (false, true) => MUTED,
         (false, false) => INK,
     };
@@ -260,7 +260,7 @@ fn says_more(look: &Look, more: More) -> El<Do> {
                 .then(|| format!("… {}", plural(before, "earlier line", "earlier lines")));
             let trimmed = trimmed.then(|| "… earlier output trimmed".to_owned());
             let before: Vec<_> = trimmed.into_iter().chain(before).collect();
-            let ink = if failed { REMOVED } else { MUTED };
+            let ink = if failed { FAILURE } else { MUTED };
             column([
                 maybe(some(before.join("\n")), |before| {
                     words(span(before, look.caption, FAINT))

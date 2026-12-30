@@ -298,7 +298,7 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
             note(
                 look,
                 icons::TRIANGLE_ALERT,
-                REMOVED,
+                FAILURE,
                 said,
                 ("Open", open.clone()),
                 nothing(),
@@ -416,14 +416,14 @@ fn scope(look: &Look, it: &AgentScope, need_you: u32) -> El<Do> {
             device(name.as_deref().unwrap_or_default()).to_owned()
         }
     };
-    let ink = if it.on { ON_ACCENT } else { MUTED };
+    let ink = if it.on { GROUND } else { MUTED };
     let shown = middle(words(span(said, look.caption, ink)).lines(1))
         .height(look.grown(32.0))
         .pad_xy(16.0, 0.0)
         .round(8.0)
         .stiff();
     let shown = match it.on {
-        true => shown.fill(ACCENT),
+        true => shown.fill(INK),
         false => shown.border(1.0, LINE).held(HELD),
     };
     shown

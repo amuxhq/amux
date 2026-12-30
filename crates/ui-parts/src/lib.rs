@@ -35,6 +35,7 @@ pub mod pictures;
 pub mod prose;
 pub mod review;
 pub mod said;
+pub mod shades;
 pub mod step;
 pub mod terminal;
 pub mod tile;

@@ -244,7 +244,7 @@ fn rows(key: &'static str, rows: Vec<Row>, moved: u32) -> El<Do> {
         .filter(|_| moved > 0)
         .map(|row| Go::once(moved, to(row)));
     let list = list(("picker", key), Rc::new(rows), Row::id, drawn);
-    let list = list.about(28.0).fades(24.0, CARD).go(go);
+    let list = list.about(28.0).fades(24.0, RAISED).go(go);
     list.el().pad_xy(6.0, 0.0).grow_down()
 }
 

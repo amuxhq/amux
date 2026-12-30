@@ -14,11 +14,10 @@ use gui::el::{
     Align, El, Item, Offer, column, hosted, mark, maybe, nothing, rich, row, scroll, space, words,
 };
 use gui::text::span;
-use gui::window::accesskit::Role;
 use ui_parts::around::activity;
-use ui_parts::look::SEMIBOLD;
+use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::marks::provider_mark;
-use ui_parts::said::{Now, dated, facts, offer};
+use ui_parts::said::{Now, dated, facts, offer, pressed};
 use ui_parts::tile::tile;
 use ui_parts::{icons, middle};
 
@@ -55,7 +54,7 @@ pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
         parts.push(
             column([
                 section(look, "Repositories", None),
-                group(look, PLAIN + side(look) + 14.0, rows),
+                group(look, PLAIN + side(look) + 12.0, rows),
             ])
             .gap(8.0),
         );
@@ -122,7 +121,7 @@ pub fn small(look: &Look, it: &Button, of: &str, ink: Shade) -> El<Do> {
     } else {
         FAINT
     };
-    let word = words(span(it.label.clone(), look.detail.weight(SEMIBOLD), ink)).lines(1);
+    let word = words(span(it.label.clone(), look.detail.weight(MEDIUM), ink)).lines(1);
     let tall = look.grown(32.0);
     middle(word)
         .height(tall)
@@ -170,9 +169,9 @@ fn lead_mark(look: &Look, icon: gui::brush::Drawing) -> El<Do> {
 pub fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
     let under = Some(under).filter(|under| !under.is_empty());
     [
-        words(span(name.to_owned(), look.body, INK)),
+        words(span(name.to_owned(), look.body.weight(MEDIUM), INK)),
         maybe(under, |under| {
-            words(span(under.to_owned(), look.detail, ink))
+            words(span(under.to_owned(), look.under, ink))
         }),
     ]
 }
@@ -191,19 +190,19 @@ pub fn providers(look: &Look, it: &ProviderGroup, now: &Now) -> El<Do> {
 }
 
 pub fn provider(look: &Look, it: &ProviderRow, now: &Now) -> El<Do> {
-    let ink = if it.failed { REMOVED } else { MUTED };
+    let ink = if it.failed { CAUTION } else { MUTED };
     let icon = it.computer.map_or(icons::CLOUD, ui_parts::devices::icon);
     let [name, stands] = two(look, &it.name, &it.line, ink);
     let stands = match it.at_work {
         true => row([
             dot(MUTED).stiff(),
-            words(span(it.line.clone(), look.detail, MUTED)),
+            words(span(it.line.clone(), look.under, MUTED)),
         ])
         .gap(8.0),
         false => stands,
     };
     let note = maybe(it.note.as_ref(), |note| {
-        words(span(note.clone(), look.detail, MUTED))
+        words(span(note.clone(), look.under, MUTED))
     });
     let row = match it.menu.is_empty() {
         true => acts(
@@ -251,10 +250,17 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
         }
         (None, None) => it.line.clone(),
     };
-    let ink = if it.trouble.is_some() { REMOVED } else { MUTED };
-    let [name, under] = two(look, &it.name, &line_of, ink);
+    let [name, under] = two(look, &it.name, &line_of, MUTED);
+    // Only what is wrong is coloured, and not what is said of it.
+    let under = match &it.trouble {
+        Some(trouble) => rich([
+            span(format!("{trouble} "), look.under, CAUTION),
+            span(it.line.clone(), look.under, MUTED),
+        ]),
+        None => under,
+    };
     let more_said = maybe(Some(&more).filter(|more| !more.is_empty()), |more| {
-        words(span(more.clone(), look.detail, MUTED))
+        words(span(more.clone(), look.under, MUTED))
     });
     let mut items = Vec::new();
     if let (Some(open), Some(count)) = (&it.open, &it.count) {
@@ -286,7 +292,7 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     .name(format!("{}, {line_of}, {more}", it.name))
     .menu(items);
     let files = it.files.iter().map(|file| {
-        let path = words(span(file.path.clone(), look.small_mono, MUTED));
+        let path = words(span(file.path.clone(), look.small_mono, INK));
         let said = maybe(file.said.as_ref(), |said| {
             words(span(said.clone(), look.caption, MUTED))
         });
@@ -307,7 +313,7 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
         false => column(files)
             // Room for a finger on each.
             .gap(16.0)
-            .pads([8.0, 16.0, 12.0, PLAIN + side(look) + 14.0]),
+            .pads([8.0, 16.0, 12.0, PLAIN + side(look) + 12.0]),
     };
     column([head, files]).id(&it.address)
 }
@@ -319,7 +325,7 @@ fn signed_in(look: &Look, it: &SignInRow) -> El<Do> {
         false => None,
     };
     let lead = lead.unwrap_or_else(|| mark(icons::GIT_BRANCH, large, MUTED));
-    let ink = if it.stopped { REMOVED } else { MUTED };
+    let ink = if it.stopped { CAUTION } else { MUTED };
     acts(
         look,
         lead,
@@ -339,7 +345,7 @@ fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
         two(look, &it.name, &it.line, MUTED),
         vec![
             small(look, &it.recover, &it.name, INK),
-            small(look, &it.delete, &it.name, REMOVED),
+            small(look, &it.delete, &it.name, FAILURE),
         ],
     )
     .id(&it.machine)
@@ -383,7 +389,7 @@ pub fn notice_panel(look: &Look, notice: &Notice) -> El<Do> {
     let (icon, ink) = match notice {
         Notice { waits: true, .. } => (icons::CLOCK, MUTED),
         Notice { asks: true, .. } => (icons::CIRCLE_HELP, MUTED),
-        _ => (icons::TRIANGLE_ALERT, REMOVED),
+        _ => (icons::TRIANGLE_ALERT, CAUTION),
     };
     let icon = mark(icon, look.grown(18.0).min(28.0), ink).stiff();
     let shown = row([icon, said(look, notice).grow()])
@@ -470,9 +476,9 @@ fn amount(look: &Look, it: &Amount) -> El<Do> {
     let sizes = it.choices.iter();
     let sizes =
         sizes.map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
-    let chosen = words(span(it.chosen().to_owned(), look.body, MUTED));
-    let name = words(span(it.name.clone(), look.body, INK));
-    let said = words(span(it.said.clone(), look.detail, MUTED));
+    let chosen = words(span(it.chosen().to_owned(), look.body.weight(MEDIUM), INK));
+    let name = words(span(it.name.clone(), look.body.weight(MEDIUM), INK));
+    let said = words(span(it.said.clone(), look.under, MUTED));
     let (what, end) = match look.stacks() {
         true => (column([name, chosen, said]), chevron(look)),
         false => (
@@ -489,7 +495,13 @@ fn amount(look: &Look, it: &Amount) -> El<Do> {
 /// What is asked about sandboxes, over whatever is on screen.
 pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
     let look = app.look;
-    let quiet = |said: &String| words(span(said.clone(), look.body, MUTED)).selects();
+    let quiet = |said: &String| {
+        let parts = pressed(said).map(|(part, named)| match named {
+            true => span(part, look.body.weight(MEDIUM), INK),
+            false => span(part, look.body, MUTED),
+        });
+        rich(parts.collect::<Vec<_>>()).selects()
+    };
     let mut content = vec![title(look, &it.title)];
     content.extend(it.words.iter().map(quiet));
     content.extend(it.code.as_ref().map(|code| {
@@ -500,12 +512,18 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         ));
         column([code.lines_stand(Align::Middle).selects()])
             .pad_xy(12.0, 16.0)
-            .fill(SUNKEN)
+            .fill(INSET)
+            .border(1.0, LINE)
             .round(CONTROL)
     }));
     if !it.amounts.is_empty() {
         let amounts = it.amounts.iter().map(|it| amount(look, it));
-        content.push(ruled(look, PAD, amounts).fill(SUNKEN).round(CONTROL));
+        content.push(
+            ruled(look, PAD, amounts)
+                .fill(INSET)
+                .border(1.0, LINE)
+                .round(CONTROL),
+        );
         let foot = it.foot.as_ref();
         content.extend(foot.map(|foot| words(span(foot.clone(), look.detail, MUTED))));
     }
@@ -519,14 +537,20 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
                 nothing(),
             )
         });
-        content.push(ruled(look, PAD, losses).fill(SUNKEN).round(CONTROL));
+        content.push(
+            ruled(look, PAD, losses)
+                .fill(INSET)
+                .border(1.0, LINE)
+                .round(CONTROL),
+        );
     }
     content.extend(it.command_words.iter().map(quiet));
     content.extend(it.command.as_ref().map(|command| {
         words(span(command.clone(), look.small_mono, INK))
             .selects()
             .pad_xy(12.0, 12.0)
-            .fill(SUNKEN)
+            .fill(INSET)
+            .border(1.0, LINE)
             .round(CONTROL)
     }));
     content.extend(it.files.iter().map(|(path, text)| {
@@ -536,7 +560,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         let text = column([text.el("script")]).pad_xy(12.0, 12.0);
         column([
             words(span(path.clone(), look.small_mono, MUTED)),
-            text.fill(SUNKEN).round(CONTROL).selects(),
+            text.fill(INSET).border(1.0, LINE).round(CONTROL).selects(),
         ])
         .gap(6.0)
     }));
@@ -570,12 +594,13 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         ])
         .gap(4.0)
         .pad(14.0)
-        .fill(SUNKEN)
+        .fill(INSET)
+        .border(1.0, LINE)
         .round(CONTROL)
     }));
     let problem = it.problem.as_ref();
-    let problem = problem.map(|said| words(span(said.clone(), look.detail, REMOVED)).selects());
-    let working = it.working.as_ref().map(|working| waiting(look, working));
+    let problem = problem.map(|said| words(span(said.clone(), look.detail, FAILURE)).selects());
+    let working = it.working.as_ref().map(|working| under_way(look, working));
     let away = &it.put_away;
     let away = button(look, &away.label, Tone::Beside, offer(&away.act));
     let mut does = it.buttons.iter().enumerate().map(|(at, one)| {
@@ -627,7 +652,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
 }
 
 pub fn title(look: &Look, said: &str) -> El<Do> {
-    words(span(said.to_owned(), look.title, INK)).role(Role::Heading)
+    headline(look, said)
 }
 
 /// What a lost device held, each with the way to the page it is replaced on.

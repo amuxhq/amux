@@ -8,7 +8,7 @@ use gui::el::{Align, El, Item, column, hosted, mark, maybe, row, space, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::icons;
-use ui_parts::look::SEMIBOLD;
+use ui_parts::look::MEDIUM;
 use ui_parts::said::offer;
 
 use crate::FromApp;
@@ -35,17 +35,13 @@ pub fn personal_row(look: &Look, it: &PersonalRow) -> El<Do> {
 pub fn personal(it: &PersonalPage, app: &FromApp) -> El<Do> {
     let look = app.look;
     let quiet = |said: &str| words(span(said.to_owned(), look.detail, MUTED));
-    let edit = words(span(
-        it.edit.label.clone(),
-        look.detail.weight(SEMIBOLD),
-        INK,
-    ))
-    .lines(1)
-    .pad_xy(8.0, 6.0)
-    .round(CONTROL)
-    .held(HELD)
-    .name(format!("{} {}", it.edit.label, it.instructions_title))
-    .press(offer(&it.edit.act));
+    let edit = words(span(it.edit.label.clone(), look.detail.weight(MEDIUM), INK))
+        .lines(1)
+        .pad_xy(8.0, 6.0)
+        .round(CONTROL)
+        .held(HELD)
+        .name(format!("{} {}", it.edit.label, it.instructions_title))
+        .press(offer(&it.edit.act));
     let told = maybe(it.instructions.as_ref(), |told| {
         let said = match told.words.text.trim_end() {
             "" => quiet(&it.no_instructions),
@@ -65,7 +61,7 @@ pub fn personal(it: &PersonalPage, app: &FromApp) -> El<Do> {
         .cross(Align::Middle)
         .pads([0.0, FLOATS_IN, 0.0, 0.0]);
     let problem = maybe(it.problem.as_ref(), |said| {
-        margin([words(span(said.clone(), look.detail, REMOVED)).selects()])
+        margin([words(span(said.clone(), look.detail, FAILURE)).selects()])
     });
     let rows = match it.skills.is_empty() {
         true => vec![column([quiet(&it.no_skills)]).pad_xy(PAD, 14.0)],

@@ -573,6 +573,13 @@ pub fn outcome(card: &TerminalCard) -> String {
     facts([exit, took].into_iter().flatten())
 }
 
+/// Words with what to press between pairs of asterisks: each part, and
+/// whether it is that.
+pub fn pressed(said: &str) -> impl Iterator<Item = (String, bool)> {
+    let parts = said.split("**").enumerate();
+    parts.map(|(at, part)| (part.to_owned(), at % 2 == 1))
+}
+
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;

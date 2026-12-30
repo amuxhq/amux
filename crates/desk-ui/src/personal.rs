@@ -10,7 +10,7 @@ use gui::text::span;
 
 use crate::controls::{Controls, Tone, field_frame, small_button, typed_in};
 use crate::fields::{lines_field, refused};
-use crate::forms::{group, heading, two_lines, wide_page};
+use crate::forms::{group, heading, page, two_lines};
 use crate::sandboxes::{listed, more_for};
 use crate::theme::*;
 use crate::tile::device_tile;
@@ -18,8 +18,6 @@ use crate::words::offer;
 use crate::{Do, icons};
 
 const TILE: f32 = 28.0;
-/// The widest a line of the instructions is read at.
-const WIDEST: f32 = 680.0;
 /// The fewest lines the instructions have room for, and the most they have
 /// before they scroll.
 const LINES: (usize, usize) = (3, 18);
@@ -106,9 +104,8 @@ pub fn personal_page(desk: &DeskScreen, it: &PersonalPage) -> El<Do> {
             &it.foot,
         )]),
     };
-    let page = wide_page(
+    let page = page(
         "personal",
-        WIDEST,
         [
             head,
             column([title, told, refused(it.problem.clone()), changed]).gap(8.0),

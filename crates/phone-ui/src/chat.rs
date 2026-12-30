@@ -332,7 +332,7 @@ fn notices(look: &Look, chat: &ChatPane) -> El<Do> {
     ];
     let all = all.into_iter().flatten().map(|(said, away)| {
         row([
-            words(span(said, look.detail, REMOVED)).selects().grow(),
+            words(span(said, look.detail, FAILURE)).selects().grow(),
             cross(look, "Dismiss", away).level(Align::Start),
         ])
         .gap(8.0)

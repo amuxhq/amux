@@ -8,7 +8,6 @@ use app_core::{ActivityRange, LimitStanding, LimitView, UsageAccount, UsedView};
 use gui::color::Shade;
 use gui::el::{El, Offer, Opens, column, mark, maybe, nothing, row, words};
 use gui::text::span;
-use gui::window::accesskit::Role;
 use ui_parts::chart::{self, Meter, Plot, meter, swatch_colour};
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::marks::provider_mark;
@@ -20,7 +19,7 @@ use crate::FromApp;
 use crate::controls::{Tone, button, segmented};
 use crate::does::Do;
 use crate::look::*;
-use crate::rows::*;
+use crate::rows::{self, *};
 
 /// How many of a list show before the rest are asked for.
 const FEW: usize = 5;
@@ -30,7 +29,11 @@ pub fn usage(view: &UsagePage, app: &FromApp) -> El<Do> {
     let look = app.look;
     let accounts = (!view.accounts.is_empty()).then(|| {
         let rows = view.accounts.iter().map(|line| summary(line, app));
-        column([section(look, "Subscriptions", None), group(look, 0.0, rows)]).gap(8.0)
+        column([
+            section(look, "Subscriptions", None),
+            group(look, PLAIN, rows),
+        ])
+        .gap(8.0)
     });
     let mut parts = vec![
         heading(look, "Usage", None),
@@ -63,13 +66,13 @@ pub fn account(view: &UsagePage, open: &AccountPage, app: &FromApp) -> El<Do> {
                 .name(format!("Redeem {name}"))
                 .press(does),
         };
-        line_in(look, 0.0, nothing(), what, redeem)
+        line(look, nothing(), what, redeem)
     });
     let resets: Vec<_> = resets.collect();
     let resets = (!resets.is_empty()).then(|| {
         column([
             section(look, "Resets to redeem", None),
-            group(look, 0.0, resets),
+            group(look, PLAIN, resets),
         ])
         .gap(8.0)
     });
@@ -97,7 +100,7 @@ pub fn account(view: &UsagePage, open: &AccountPage, app: &FromApp) -> El<Do> {
 pub fn redeem(question: &RedeemQuestion, app: &FromApp) -> El<Do> {
     let look = app.look;
     let content = vec![
-        words(span("Redeem this reset?", look.title, INK)).role(Role::Heading),
+        headline(look, "Redeem this reset?"),
         words(span(
             said::redeem_warning(&question.account),
             look.body,
@@ -112,7 +115,7 @@ pub fn redeem(question: &RedeemQuestion, app: &FromApp) -> El<Do> {
 }
 
 fn named(look: &Look, name: &str, under: Option<&str>) -> El<Do> {
-    crate::rows::said(look, name, look.body, INK, under)
+    rows::said(look, name, look.body, INK, under)
 }
 
 /// What each company sandboxes run at charges, or has left.
@@ -122,7 +125,7 @@ fn sandboxes(of: &SandboxCharges, app: &FromApp) -> El<Do> {
     let note = words(span(of.note.clone(), look.caption, FAINT));
     column([
         section(look, "Sandboxes", None),
-        group(look, 0.0, rows),
+        group(look, PLAIN, rows),
         margin([note]),
     ])
     .gap(8.0)
@@ -158,7 +161,7 @@ fn company(it: &CompanyCharges, app: &FromApp) -> El<Do> {
         }
         Charged::Hours(hours) => hours_window(look, hours, app),
     };
-    let whole = column([head, under]).gap(10.0).pad_xy(0.0, 12.0);
+    let whole = column([head, under]).gap(10.0).pad_xy(PAD, 12.0);
     match offer(&it.open) {
         Offer::Hidden => whole,
         does => {
@@ -190,7 +193,7 @@ fn summary(line_of: &AccountLine, app: &FromApp) -> El<Do> {
         Some(limit) => window(look, limit, app),
         None => words(span(said::no_limits(account), look.detail, MUTED)),
     };
-    let whole = column([head, under]).gap(10.0).pad_xy(0.0, 12.0);
+    let whole = column([head, under]).gap(10.0).pad_xy(PAD, 12.0);
     let spoken = spoken(account);
     match offer(&line_of.open) {
         Offer::Hidden => whole,
@@ -212,7 +215,7 @@ fn standing_ink(standing: LimitStanding, plain: Shade) -> Shade {
     match standing {
         LimitStanding::Fine => plain,
         LimitStanding::NearlyOut => NEARLY_OUT,
-        LimitStanding::Blocked => REMOVED,
+        LimitStanding::Blocked => FAILURE,
     }
 }
 
@@ -257,7 +260,7 @@ fn metered(
         &Meter {
             fine: MUTED,
             nearly_out: NEARLY_OUT_FILL,
-            blocked: REMOVED,
+            blocked: FAILURE,
             track: INK.alpha(26, 40),
             mark: INK,
             tall: 6.0,
@@ -279,7 +282,7 @@ fn redeeming(look: &Look, standing: &RedeemStanding) -> El<Do> {
             "No answer came, so it may have been redeemed.".to_owned(),
             MUTED,
         ),
-        RedeemStanding::Failed(why) => (why.clone(), REMOVED),
+        RedeemStanding::Failed(why) => (why.clone(), FAILURE),
     };
     margin([words(span(said, look.detail, ink))])
 }
@@ -456,7 +459,7 @@ fn lists(view: &UsagePage, activity: &ActivityPage, look: &Look) -> Vec<El<Do>> 
                 .lines_stand(gui::el::Align::End),
         ])
         .gap(1.0);
-        line_in(look, 0.0, mark, name, numbers)
+        line(look, mark, name, numbers)
     };
     let models = activity.models.iter().map(|model| {
         let mark = provider_mark(&model.provider, side, MUTED)
@@ -494,17 +497,13 @@ fn lists(view: &UsagePage, activity: &ActivityPage, look: &Look) -> Vec<El<Do>> 
                 rows.truncate(FEW);
                 let all = format!("Show all {count}");
                 let more = words(span(all.clone(), look.detail, MUTED));
-                let more = line_in(look, 0.0, nothing(), more, nothing())
+                let more = line(look, nothing(), more, nothing())
                     .held(HELD)
                     .name(all)
                     .press(offer(&list.show_all));
                 rows.push(more);
             }
-            column([
-                section(look, title, None),
-                group(look, AFTER_LEAD - PLAIN, rows),
-            ])
-            .gap(8.0)
+            column([section(look, title, None), group(look, AFTER_LEAD, rows)]).gap(8.0)
         })
         .collect()
 }

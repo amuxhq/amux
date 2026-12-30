@@ -161,7 +161,7 @@ fn folder(look: &Look, it: &PlaceRow, inside: bool) -> El<Do> {
         words(span(shown.clone(), look.detail, MUTED)).cut_start()
     });
     let chosen = maybe(it.chosen.then_some(icons::CHECK), |check| {
-        mark(check, look.grown(18.0), ACCENT).stiff()
+        mark(check, look.grown(18.0), INK).stiff()
     });
     let look_in = match (folder.takes, inside) {
         (false, _) => chevron(look).stiff(),

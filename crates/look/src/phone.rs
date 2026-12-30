@@ -20,15 +20,17 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use phone_ui::bar::{On, bar};
 use phone_ui::{Do, Drawn, FromApp, Kept, Look, Now, System, WebNow, Written};
+use ui_parts::shades::RAISED;
 use ui_parts::{icons, middle};
 
 use crate::play::{Shown, Shows};
 use crate::{Args, Screen, signs};
 
-const BAR: Shade = Shade::hex(0xF2F2F4, 0x161618);
+const BAR: Shade = Shade::hex(0xFFFFFF, 0x0E0E0E);
+const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
 const KEYS: Shade = Shade::hex(0xD1D3D9, 0x2B2B2E);
-const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);
-const QUIET: Shade = Shade::hex(0x8A8A93, 0x6E6E73);
+const INK: Shade = ui_parts::shades::TEXT;
+const QUIET: Shade = Shade::hex(0x85858E, 0x737373);
 
 /// The phone app as the system sees it.
 pub struct Handset<'a> {
@@ -160,7 +162,7 @@ impl Handset<'_> {
     }
 
     fn page(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
-        self.with(around, |screen, app| {
+        self.with(around, GROUND, |screen, app| {
             phone_ui::page(screen, &self.place(screen), app)
         })
     }
@@ -170,7 +172,7 @@ impl Handset<'_> {
     fn sheet(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
         let mut around = *around;
         around.phone.edges[0] = 0.0;
-        self.with(&around, |screen, app| {
+        self.with(&around, RAISED, |screen, app| {
             let sheet = phone_ui::sheet_now(screen)?;
             phone_ui::page(screen, &PhonePlace::Sheet(sheet.id), app)
         })
@@ -179,7 +181,7 @@ impl Handset<'_> {
     /// A chat's overview, once it is open: until then the page is all there is
     /// to see of it.
     fn card(&self, around: &Around) -> Option<El<Do>> {
-        self.with(around, |screen, app| {
+        self.with(around, RAISED, |screen, app| {
             let place = phone_ui::card_on_top(screen)?;
             let PhonePlace::Card(id) = &place else {
                 return None;
@@ -190,9 +192,15 @@ impl Handset<'_> {
         })
     }
 
-    fn with<T>(&self, around: &Around, then: impl FnOnce(&PhoneScreen, &FromApp) -> T) -> T {
+    fn with<T>(
+        &self,
+        around: &Around,
+        ground: Shade,
+        then: impl FnOnce(&PhoneScreen, &FromApp) -> T,
+    ) -> T {
         let app = FromApp {
             around,
+            ground,
             look: &self.look,
             now: &self.now(),
             drawn: &self.drawn,
@@ -293,7 +301,7 @@ impl Handset<'_> {
                     middle(mark(icon, 20.0, INK))
                         .size(44.0, 44.0)
                         .round(22.0)
-                        .fill(Shade::hex(0xFFFFFF, 0x1C1C1E))
+                        .fill(RAISED)
                         .border(0.5, QUIET.alpha(120, 120))
                 };
                 let bar = row([
@@ -302,7 +310,7 @@ impl Handset<'_> {
                     round(icons::ELLIPSIS),
                 ]);
                 let bar = bar.height(44.0).pad_xy(16.0, 0.0);
-                let ground = Shade::hex(0xFFFFFF, 0x000000);
+                let ground = GROUND;
                 column([bar])
                     .pads([top - 54.0, 0.0, 10.0, 0.0])
                     .fade_down(ground, ground.alpha(0, 0))
@@ -331,7 +339,7 @@ const HEAD: f32 = 24.0;
 /// be where that has no height of its own.
 fn sheet(what: El<Do>, around: &Around) -> El<Do> {
     let [top, ..] = around.clear();
-    let ground = Shade::hex(0xFFFFFF, 0x1C1C1E);
+    let ground = RAISED;
     let handle = column([]).size(36.0, 5.0).round(2.5).fill(QUIET);
     let head = middle(handle).height(HEAD);
     let tall = around.height as f32 / around.scale - top;
@@ -537,7 +545,7 @@ impl App for Field {
             let ink = if self.written { INK } else { QUIET };
             let set = if self.code { look.mono } else { look.body };
             let said = words(span(self.said.clone(), set, ink));
-            let caret = column([]).fill(Shade::hex(0x0071C2, 0x3B90DF)).round(1.0);
+            let caret = column([]).fill(ui_parts::shades::ACCENT).round(1.0);
             let (scale, tall, at) = (around.scale, self.tall.clone(), self.at);
             let (keys, written, line) = (self.keys, self.written, look.grown(20.0));
             by_hand([said, caret], move |room| {

@@ -8,33 +8,24 @@ use gui::text::Type;
 use gui::ui::Theme;
 use ui_parts::lines::Numbers;
 use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD, Washes};
+pub use ui_parts::shades::*;
 
 pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
-/// A card over the page.
-pub const RAISED: Shade = Shade::hex(0xFDFDFD, 0x1C1C1E);
-/// Behind a message, code and a round button.
-pub const SUNKEN: Shade = Shade::hex(0xF2F2F4, 0x161618);
+/// Behind a message and a round button.
+pub const SUNKEN: Shade = WELL;
 /// What a control under a finger turns to.
-pub const HELD: Shade = Shade::hex(0xE4E4E8, 0x38383B);
-/// What a message turns to for a moment, as the reader is taken to it.
-pub const LIT: Shade = Shade::hex(0xD2D2D6, 0x3A3A3D);
-/// The one picked of what stands side by side.
-pub const THUMB: Shade = Shade::hex(0xFFFFFF, 0x636366);
-pub const LINE: Shade = Shade::hex(0xDCDCE0, 0x38383A);
+pub const HELD: Shade = BOTH.alpha(28, 41);
+pub const LINE: Shade = BOTH.alpha(26, 36);
+const BOTH: Shade = Shade::hex(0x000000, 0xFFFFFF);
 
-pub const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);
-pub const MUTED: Shade = Shade::hex(0x5E5E66, 0x98989F);
-pub const FAINT: Shade = Shade::hex(0x8A8A93, 0x6E6E73);
-pub const ACCENT: Shade = Shade::hex(0x0071C2, 0x3B90DF);
+pub const INK: Shade = TEXT;
+// Darker in light than on a desk: a phone is read outdoors.
+pub const MUTED: Shade = Shade::hex(0x68686F, 0xA1A1A1);
+pub const FAINT: Shade = Shade::hex(0x85858E, 0x737373);
 pub const ON_ACCENT: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
 /// Behind what a swipe does that is neither the usual thing nor a loss:
 /// UIKit's own grey.
 pub const SWIPED: Shade = Shade::hex(0x8E8E93, 0x8E8E93);
-pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
-pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
-/// A limit nearly used up, in words and as the fill of its meter.
-pub const NEARLY_OUT: Shade = Shade::hex(0x9A6700, 0xE3B341);
-pub const NEARLY_OUT_FILL: Shade = Shade::hex(0xDCA21C, 0xDCA21C);
 
 /// Between a page's edge and what is on it.
 pub const MARGIN: f32 = 16.0;
@@ -43,7 +34,7 @@ pub const FLOATS_IN: f32 = 12.0;
 pub const CONTROL: f32 = 12.0;
 /// What stands on a card of its own.
 pub const CARD: f32 = 16.0;
-pub const BUBBLE: f32 = 15.0;
+pub const BUBBLE: f32 = 16.0;
 /// What floats over the page.
 pub const PANEL: f32 = 26.0;
 
@@ -66,9 +57,12 @@ pub struct Look {
     /// A step, a row, a sentence under a title.
     pub detail: Type,
     pub caption: Type,
-    /// What a page, or a sheet, is headed with where the system's bar does
-    /// not say it.
+    /// What more there is to know of a row, under what it is called.
+    pub under: Type,
+    /// What a page is headed with where the system's bar does not say it.
     pub title: Type,
+    /// What is asked, over a sheet.
+    pub asks: Type,
     /// What a row is called, of more than one line.
     pub name: Type,
     pub mono: Type,
@@ -109,6 +103,7 @@ impl Look {
             System::Android => 13.0 * text,
         };
         let title = Type::words(headed(26.0, text)).weight(SEMIBOLD);
+        let asks = Type::words(headed(20.0, text)).weight(SEMIBOLD);
         let parts = ui_parts::Look {
             text: INK,
             prose: INK,
@@ -121,7 +116,7 @@ impl Look {
             washes: Washes::LIGHT,
             well: SUNKEN,
             waiting: SUNKEN,
-            inset: SUNKEN,
+            inset: INSET,
             line: LINE,
             rule: FAINT.alpha(140, 140),
             hair,
@@ -172,7 +167,9 @@ impl Look {
             body,
             detail,
             caption,
+            under: words(14.0),
             title,
+            asks,
             name: words(17.0).weight(SEMIBOLD),
             mono,
             small_mono,

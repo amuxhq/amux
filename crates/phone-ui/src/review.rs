@@ -17,7 +17,6 @@ use app_core::review::{
 use app_core::{Act, FieldId, ReviewBanner, ReviewRow, ReviewRowOf, ReviewView};
 use app_phone::PhoneScreen;
 use gui::brush::Drawing;
-use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, hosted, mark, maybe, nothing, row, scroll, words};
 use gui::list::{Go, Pick, Reading, RowId, Spot, To, list_of};
 use gui::text::span;
@@ -169,7 +168,7 @@ fn changes(
         }
     };
     let trouble = trouble.map(|said| {
-        let said = words(span(said, look.detail, REMOVED)).selects();
+        let said = words(span(said, look.detail, FAILURE)).selects();
         panel(look, [column([said]).pad_xy(16.0, 12.0)])
     });
     let writes = page.writing.is_some();
@@ -397,7 +396,7 @@ fn banner(look: &Look, it: &ReviewBanner, refresh: &app_core::Offer) -> El<Do> {
     .gap(10.0)
     .pad(14.0)
     // On white it needs no ground to be told from the files under it.
-    .fill(Shade::hex(0xFFFFFF, 0x1C1C1E))
+    .fill(RAISED)
     .round(CONTROL)
 }
 
@@ -440,7 +439,7 @@ fn editor(look: &Rc<Look>, id: &ChatId, view: &ReviewWritingView, rows: &ReviewR
             }),
             maybe(old, |old| old),
             maybe(view.failed.as_ref(), |why| {
-                words(span(not_done(why), look.caption, REMOVED)).selects()
+                words(span(not_done(why), look.caption, FAILURE)).selects()
             }),
         ])
         .gap(6.0)

@@ -3,13 +3,13 @@ separation rule graduated false
 
 colour           light    dark
 ground          #FFFFFF  #000000
-raised          #FFFFFF  #1C1C1E
-sunken          #F2F2F4  #161618
-hairline        #DCDCE0  #38383A
-ink             #1D1C1F  #F5F5F7
-inkMuted        #5E5E66  #98989F
-inkFaint        #8A8A93  #6E6E73
-accent          #0071C2  #3B90DF
+raised          #FFFFFF  #0E0E0E
+sunken          #EBEBED  #1E1E1E
+hairline        #E5E5E5  #242424
+ink             #18181B  #F5F5F5
+inkMuted        #68686F  #A1A1A1
+inkFaint        #85858E  #737373
+accent          #2563EB  #3E7BEE
 onAccent        #FFFFFF  #FFFFFF
 added           #087F51  #3DBE7E
 removed         #CB3544  #E05561

@@ -78,6 +78,7 @@ impl From {
         let described = DRAWN.with_borrow(|drawn| {
             let app = FromApp {
                 around: &around,
+                ground: phone_ui::ground(&self.place),
                 look: &self.look.borrow(),
                 now: &self.now(),
                 drawn,

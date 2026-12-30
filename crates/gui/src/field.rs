@@ -55,6 +55,7 @@ pub struct Field<A> {
     typed: Rc<dyn Fn(Edit) -> A>,
     look: Look,
     placeholder: String,
+    placeholder_set: Type,
     lines: (usize, usize),
     keys: Vec<(Key, Modifiers, Option<A>)>,
     takes: Option<Takes<A>>,
@@ -105,6 +106,7 @@ pub fn field<A>(
         typed: Rc::new(typed),
         look,
         placeholder: String::new(),
+        placeholder_set: look.set,
         lines: (1, 1),
         keys: Vec::new(),
         takes: None,
@@ -120,6 +122,13 @@ pub fn field<A>(
 impl<A: Clone + 'static> Field<A> {
     pub fn placeholder(mut self, words: impl Into<String>) -> Self {
         self.placeholder = words.into();
+        self
+    }
+
+    /// Its placeholder is set another way than what is written: a sentence
+    /// where a code goes.
+    pub fn placeholder_set(mut self, set: Type) -> Self {
+        self.placeholder_set = set;
         self
     }
 
@@ -463,6 +472,7 @@ struct Said<A> {
     typed: Rc<dyn Fn(Edit) -> A>,
     look: Look,
     placeholder: String,
+    placeholder_set: Type,
     lines: (usize, usize),
     keys: Vec<(Key, Modifiers, Option<A>)>,
     takes: Option<Takes<A>>,
@@ -479,6 +489,7 @@ impl<A: Clone + 'static> Field<A> {
             typed: self.typed.clone(),
             look: self.look,
             placeholder: self.placeholder.clone(),
+            placeholder_set: self.placeholder_set,
             lines: self.lines,
             keys: self.keys.clone(),
             takes: self.takes.clone(),
@@ -657,7 +668,11 @@ impl<A: Clone + 'static> FieldKept<A> {
             false => width,
         };
         paragraphs.at_width(&mut shop.fonts, fits);
-        let hint = span(self.said.placeholder.clone(), look.set, look.placeholder);
+        let hint = span(
+            self.said.placeholder.clone(),
+            self.said.placeholder_set,
+            look.placeholder,
+        );
         let hint = vec![vec![hint]];
         self.placeholder.level(
             &mut shop.fonts,

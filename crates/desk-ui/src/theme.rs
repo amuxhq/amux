@@ -11,6 +11,7 @@ use gui::ui::Theme;
 use ui_parts::lines::Numbers;
 pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
 use ui_parts::look::{Chip, Fence, Look, Pictures, Washes};
+pub use ui_parts::shades::*;
 
 const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);
 
@@ -18,14 +19,10 @@ const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);
 pub const FRAME: Shade = Shade::hex(0xF0F0F1, 0x0E0E0E);
 pub const SIDEBAR: Shade = Shade::hex(0xF8F8F9, 0x060606);
 pub const CONTENT: Shade = Shade::hex(0xFCFCFC, 0x000000);
+/// Rows that belong together, on a page.
 pub const CARD: Shade = Shade::hex(0xFFFFFF, 0x131313);
-pub const RAISED: Shade = Shade::hex(0xFFFFFF, 0x0E0E0E);
-/// Behind what stands in the words: a message, a tag, a tile.
-pub const WELL: Shade = Shade::hex(0xEBEBED, 0x1E1E1E);
-/// What a message turns to for a moment, as the reader is taken to it.
-pub const LIT: Shade = Shade::hex(0xC1C1C2, 0x404040);
-/// Behind output and code.
-pub const INSET: Shade = Shade::hex(0xF5F5F6, 0x0A0A0A);
+/// Rows that belong together on something raised, which they are set into.
+pub const SET_IN: Shade = CONTENT;
 
 // Lines.
 /// Around the windows inside the frame.
@@ -43,15 +40,14 @@ pub const HOVER: Shade = INK.alpha(11, 15);
 pub const PRESSED: Shade = INK.alpha(20, 26);
 pub const CHIP: Shade = INK.alpha(18, 28);
 /// Behind the words of a button beside a louder one.
-pub const QUIET: Shade = TEXT.alpha(17, 17);
-pub const QUIET_HOVER: Shade = TEXT.alpha(26, 26);
+pub const QUIET: Shade = CHIP;
+pub const QUIET_HOVER: Shade = INK.alpha(28, 41);
 /// A filled button that cannot be used now.
 pub const UNREADY: Shade = INK.alpha(28, 28);
 pub const SELECTION: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF).alpha(255, 31);
 pub const SELECTION_RING: Shade = INK.alpha(20, 20);
 
 // Words, from the loudest to the quietest.
-pub const TEXT: Shade = Shade::hex(0x18181B, 0xF5F5F5);
 /// What an agent writes: a step back from the person's own words.
 pub const PROSE: Shade = TEXT.alpha(230, 230);
 pub const SECONDARY: Shade = Shade::hex(0x71717B, 0xA1A1A1);
@@ -64,24 +60,14 @@ pub const ON_PRIMARY: Shade = CONTENT;
 /// On a colour that is as strong in light as in dark.
 pub const ON_COLOR: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
 
-pub const ACCENT: Shade = Shade::hex(0x2563EB, 0x3E7BEE);
-/// The agent waits for the person.
-pub const YOU: Shade = Shade::hex(0x2563EB, 0x6EA8FE);
-pub const FAILURE: Shade = Shade::hex(0xDC2626, 0xF26B6B);
-pub const CAUTION: Shade = Shade::hex(0xC2410C, 0xF08A4B);
-/// What is left of a limit is little: in words, and as a filled bar.
-pub const NEARLY_OUT: Shade = Shade::hex(0x9A6700, 0xF5B83D);
-pub const NEARLY_OUT_FILL: Shade = Shade::hex(0xE0A20B, 0xF5B83D);
 /// Behind selected words, and the same where the keyboard is elsewhere.
 pub const WASH: Shade = ACCENT.alpha(64, 96);
 pub const IDLE_WASH: Shade = INK.alpha(28, 40);
-pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
-pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
 
 // Type.
 pub const CAPTION: Type = Type::words(11.0);
-pub const SMALL: Type = Type::words(12.0);
-pub const BODY: Type = Type::words(13.0);
+pub const SMALL: Type = Type::words(12.5);
+pub const BODY: Type = Type::words(13.5);
 /// A row of a list, a step, a title.
 pub const ROW: Type = Type::words(14.0);
 /// What the agent says, and what is written to it.
@@ -114,6 +100,8 @@ pub const TOOLS_LEAST: f32 = 340.0;
 /// Between the windows inside the frame, and around them.
 pub const GAP: f32 = 6.0;
 pub const BUTTON: f32 = 28.0;
+/// One beside words, or in a row of a list.
+pub const SMALL_BUTTON: f32 = 26.0;
 /// The widest a chat is read at, and the room beside it.
 pub const READING_WIDTH: f32 = 736.0;
 pub const GUTTER: f32 = 32.0;
@@ -225,7 +213,7 @@ fn help<A>(said: &str) -> El<A> {
     column([words(span(said.to_owned(), CAPTION, TEXT))])
         .pad_xy(8.0, 5.0)
         .most_width(320.0)
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(CONTROL)
         .shadow(FLOATING)

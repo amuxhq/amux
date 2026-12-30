@@ -350,7 +350,7 @@ fn foot_bar(said: String, away: Option<Do>, does: impl IntoIterator<Item = El<Do
     let card = row([away, words].into_iter().chain(does))
         .gap(6.0)
         .pad(6.0)
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(CARD_CORNER)
         .shadow(FLOATING)
@@ -378,7 +378,7 @@ fn list_button(name: &str, on: bool, does: Do, away: Do, over: El<Do>) -> El<Do>
         true => over,
         false => over
             .width(LIST_OVER)
-            .fill(CARD)
+            .fill(RAISED)
             .border(1.0, LINE)
             .round(CARD_CORNER)
             .shadow(FLOATING)

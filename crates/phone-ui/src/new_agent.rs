@@ -93,7 +93,11 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
         bottom + 10.0,
         left + MARGIN,
     ]);
-    column([scroll("new agent", parts).fades(GROUND).grow_down(), foot]).grow_down()
+    column([
+        scroll("new agent", parts).fades(app.ground).grow_down(),
+        foot,
+    ])
+    .grow_down()
 }
 
 pub fn written(screen: &PhoneScreen) -> Vec<Written> {
@@ -166,7 +170,7 @@ fn once(look: &Look, view: &NewAgentView, on: Option<&str>) -> El<Do> {
         return nothing();
     }
     let why = view.why.as_ref();
-    let why = why.map(|why| note(look, &notices::not_started(why), REMOVED));
+    let why = why.map(|why| note(look, &notices::not_started(why), FAILURE));
     let more = says::said_once(view, on);
     let more = more.iter().map(|said| note(look, said, MUTED));
     let said = why.into_iter().chain(more).collect::<Vec<_>>();
@@ -245,11 +249,11 @@ fn need(look: &Look, it: &Need) -> El<Do> {
         };
         mark(icon, side, MUTED)
     });
-    let ink = if it.failed { REMOVED } else { MUTED };
+    let ink = if it.failed { CAUTION } else { MUTED };
     let end = match (&it.button, it.state) {
         (Some(button), _) => small(look, button, &it.name, INK),
         (None, NeedState::AtWork) => dot(MUTED),
-        (None, NeedState::Done) => mark(icons::CHECK, look.grown(18.0).min(28.0), ADDED)
+        (None, NeedState::Done) => mark(icons::CHECK, look.grown(18.0).min(28.0), GOOD)
             .stiff()
             .name("Done"),
         (None, NeedState::Open) => nothing(),
@@ -265,7 +269,7 @@ fn need(look: &Look, it: &Need) -> El<Do> {
             tick(look, &file.path, more, file.on, offer(&file.turn))
         });
         let problem = files.problem.as_ref();
-        let problem = problem.map(|said| note(look, said, REMOVED));
+        let problem = problem.map(|said| note(look, said, FAILURE));
         let all: Vec<_> = ticks.chain(problem).collect();
         column(all).gap(14.0).pads([6.0, PAD, 14.0, AFTER_LEAD])
     });
@@ -400,7 +404,7 @@ fn picked(
     ];
     let rows = rows.into_iter().map(|(name, now, all)| {
         let ink = if warns && name == "Permission" {
-            REMOVED
+            CAUTION
         } else {
             MUTED
         };

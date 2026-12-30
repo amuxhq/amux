@@ -8,7 +8,6 @@ use app_core::{FieldId, Offer as Offered};
 use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
 use gui::el::{El, Offer, column, hosted, mark, maybe, words};
 use gui::text::span;
-use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::{device, offer};
 use ui_parts::{icons, notices};
@@ -33,7 +32,7 @@ pub fn written(question: &LeavingQuestion) -> Vec<Written> {
 /// Asked before an account is taken off the phone, or deleted.
 pub fn leaving(question: &LeavingQuestion, app: &FromApp) -> El<Do> {
     let look = app.look;
-    let title = |said: String| words(span(said, look.title, INK)).role(Role::Heading);
+    let title = |said: String| headline(look, said);
     let quiet = |said: String| words(span(said, look.body, MUTED));
     let strong = |said: &str| words(span(said.to_owned(), look.body.weight(SEMIBOLD), INK));
     let (content, foot) = match question {
@@ -99,7 +98,7 @@ pub fn leaving(question: &LeavingQuestion, app: &FromApp) -> El<Do> {
                         MUTED,
                         "Your agents and files stay on your devices.",
                     ),
-                    consequence(icons::X, REMOVED, "This phone can no longer reach them."),
+                    consequence(icons::X, FAILURE, "This phone can no longer reach them."),
                     maybe(why_not, |why_not| why_not),
                     words(span("Type your email to confirm", look.caption, FAINT)),
                     typed,
@@ -197,9 +196,9 @@ pub fn offered(offer_of: &SignInOfferView, app: &FromApp) -> El<Do> {
     };
     let working = matches!(accept, Offered::Disabled(app_core::Why::Working));
     let content = vec![
-        words(span(title, look.title, INK)).role(Role::Heading),
+        headline(look, title),
         words(span(detail, look.body, MUTED)),
-        maybe(failed, |failed| words(span(failed, look.detail, REMOVED))),
+        maybe(failed, |failed| words(span(failed, look.detail, FAILURE))),
     ];
     let first = match working {
         true => waiting(look, "Signing in…"),
@@ -252,7 +251,7 @@ pub fn switcher(accounts: &AccountsView, screen: &PhoneScreen, app: &FromApp) ->
         true => "Sign In",
         false => "Add Account",
     };
-    rows.push(goes(icons::PLUS, add, ACCENT, offer(&accounts.add)));
+    rows.push(goes(icons::PLUS, add, INK, offer(&accounts.add)));
     let usage = Offer::Ready(Do::Core(PhoneIntent::Open(PhonePage::Usage)));
     let settings = match &screen.frame.offers.settings {
         app_core::kit::Offer::Ready(go) => Offer::Ready(Do::Core(go.clone())),

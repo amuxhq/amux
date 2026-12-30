@@ -59,18 +59,18 @@ pub fn button(look: &Look, said: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         (Tone::First, _) => GROUND,
         (Tone::Destroys, _) => ON_ACCENT,
         (Tone::Beside, _) => INK,
-        (Tone::Undoes, _) => REMOVED,
+        (Tone::Undoes, _) => FAILURE,
     };
     let word = words(span(said.to_owned(), look.body.weight(SEMIBOLD), ink))
         .lines(2)
         .lines_stand(Align::Middle);
     let shown = middle(word)
         .least(0.0, look.grown(44.0).max(44.0))
-        .pad_xy(16.0, 8.0)
-        .round(14.0);
+        .pad_xy(10.0, 8.0)
+        .round(13.0);
     let shown = match (tone, ready) {
         (Tone::First, true) => shown.fill(INK).held(INK.alpha(200, 200)),
-        (Tone::Destroys, true) => shown.fill(REMOVED).held(REMOVED.alpha(200, 200)),
+        (Tone::Destroys, true) => shown.fill(FAILURE).held(FAILURE.alpha(200, 200)),
         (Tone::First | Tone::Destroys, false) => shown.fill(SUNKEN),
         _ => shown.border(1.0, LINE).held(HELD),
     };
@@ -188,8 +188,9 @@ pub fn switch(look: &Look, name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         (false, System::Android) => 8.0,
     };
     let shade = match (on, look.system) {
+        (true, _) => GROUND,
         (false, System::Android) => FAINT,
-        _ => ON_ACCENT,
+        (false, System::Iphone) => ON_ACCENT,
     };
     let knob = layers([])
         .size(knob[0], knob[1])
@@ -200,7 +201,7 @@ pub fn switch(look: &Look, name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .stiff()
         .round(tall / 2.0);
     let track = match (on, look.system) {
-        (true, _) => track.fill(ACCENT),
+        (true, _) => track.fill(INK),
         (false, System::Iphone) => track.fill(FAINT.alpha(140, 140)),
         (false, System::Android) => track.fill(SUNKEN).border(2.0, LINE),
     };

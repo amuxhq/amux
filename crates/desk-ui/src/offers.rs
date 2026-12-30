@@ -138,7 +138,7 @@ fn card(card: &HomeCard, pictured: bool, trial: Offer<Do>, away: Offer<Do>) -> E
         ]),
         layers([away]).pad(5.0),
     ])
-    .fill(CARD)
+    .fill(RAISED)
     .border(1.0, LINE)
     .round(CARD_CORNER)
     .clip()
@@ -154,8 +154,12 @@ fn phone(screen: El<Do>, foot: bool) -> El<Do> {
         false => [24.0, 24.0, 0.0, 0.0],
     };
     let (above, below) = if foot { (0.0, 12.0) } else { (12.0, 0.0) };
-    let clear = CARD.faded(0.0);
-    let (top, bottom) = if foot { (CARD, clear) } else { (clear, CARD) };
+    let clear = RAISED.faded(0.0);
+    let (top, bottom) = if foot {
+        (RAISED, clear)
+    } else {
+        (clear, RAISED)
+    };
     let fades = column([])
         .height(SHOWN * 0.32)
         .fade_down(top, bottom)

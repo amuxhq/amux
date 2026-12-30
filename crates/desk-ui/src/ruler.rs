@@ -160,7 +160,7 @@ fn card_of(card: &MessageCard, sent: &str) -> El<Do> {
         .gap(3.0)
         .pads([9.0, 12.0, 10.0, 12.0])
         .width(300.0)
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(CARD_CORNER)
         .shadow(FLOATING)

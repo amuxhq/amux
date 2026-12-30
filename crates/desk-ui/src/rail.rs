@@ -46,7 +46,7 @@ pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -
             "Agents",
             "⌘1",
             asks,
-            TERTIARY,
+            SECONDARY,
             &menu.agents,
         ),
         part(
@@ -55,7 +55,7 @@ pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -
             "Devices",
             "⌘2",
             devices,
-            TERTIARY,
+            SECONDARY,
             &menu.devices,
         ),
         part(
@@ -64,7 +64,7 @@ pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -
             "Sandboxes",
             "⌘4",
             false,
-            TERTIARY,
+            SECONDARY,
             &menu.sandboxes,
         ),
         space().grow_down(),
@@ -154,7 +154,7 @@ fn tile(
         Some(front) => tile.role(Role::Tab).on(front),
         None => tile,
     };
-    if lit { tile.fill(HOVER) } else { tile }
+    if lit { tile.fill(CHIP) } else { tile }
 }
 
 pub fn called(line: &ProfileLine) -> &str {

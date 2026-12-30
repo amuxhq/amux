@@ -28,7 +28,7 @@ pub fn page(key: impl Hash, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 #[track_caller]
 pub fn wide_page(key: impl Hash, widest: f32, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let parts = column(parts)
-        .gap(26.0)
+        .gap(21.0)
         .pads([24.0, GUTTER, 24.0, GUTTER])
         .grow()
         .most_width(widest + 2.0 * GUTTER)
@@ -45,21 +45,46 @@ pub fn heading(said: impl Into<String>) -> El<Do> {
 /// below where there is more to say.
 #[track_caller]
 pub fn group(title: &str, rows: impl IntoIterator<Item = El<Do>>, note: &str) -> El<Do> {
+    titled(title, card(rows), note)
+}
+
+/// A card under its title, with a note below where there is more to say.
+#[track_caller]
+pub fn titled(title: &str, card: El<Do>, note: &str) -> El<Do> {
     let title = words(span(title.to_owned(), SMALL.weight(MEDIUM), SECONDARY));
     let note = maybe(Some(note).filter(|note| !note.is_empty()), |note| {
         column([aside(note)]).pads([2.0, 0.0, 0.0, 0.0])
     });
-    column([title.lines(1).pad_xy(2.0, 0.0), card(rows), note]).gap(8.0)
+    column([title.lines(1).pad_xy(2.0, 0.0), card, note]).gap(7.0)
 }
 
 /// Words beside a card, in line with its title.
 #[track_caller]
 pub fn aside(said: &str) -> El<Do> {
-    column([words(span(said.to_owned(), SMALL, SECONDARY))]).pad_xy(2.0, 0.0)
+    let said = words(span(said.to_owned(), SMALL, SECONDARY)).leading(2.0);
+    column([said]).pad_xy(2.0, 0.0)
 }
 
 #[track_caller]
 pub fn card(rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    ruled(rows).fill(CARD)
+}
+
+/// [`card`] on something raised.
+#[track_caller]
+pub fn set_in(rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    ruled(rows).fill(SET_IN)
+}
+
+/// [`card`] that stands over the page by itself, as the message under it
+/// does.
+#[track_caller]
+pub fn raised_card(rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    ruled(rows).fill(RAISED).shadow(LYING)
+}
+
+#[track_caller]
+fn ruled(rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let mut shown = Vec::new();
     for row in rows.into_iter().filter(|row| !row.is_nothing()) {
         if !shown.is_empty() {
@@ -67,11 +92,7 @@ pub fn card(rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
         }
         shown.push(row);
     }
-    column(shown)
-        .fill(CARD)
-        .border(1.0, LINE)
-        .round(CARD_CORNER)
-        .clip()
+    column(shown).border(1.0, LINE).round(CARD_CORNER).clip()
 }
 
 /// A row of a card: what it is of, and what is said or done about it at its
@@ -88,9 +109,12 @@ pub fn line(said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 #[track_caller]
 pub fn noted(name: &str, note: &str, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let note = maybe(Some(note).filter(|note| !note.is_empty()), |note| {
-        words(span(note.to_owned(), SMALL, SECONDARY))
+        words(span(note.to_owned(), SMALL, SECONDARY)).leading(1.0)
     });
-    let said = column([words(span(name.to_owned(), BODY, TEXT)), note]);
+    let said = column([
+        words(span(name.to_owned(), BODY.weight(MEDIUM), TEXT)),
+        note,
+    ]);
     let mut kids = vec![said.gap(2.0).grow()];
     kids.extend(end);
     row(kids).gap(12.0).least(0.0, 44.0).pad_xy(EDGE_IN, 10.0)
@@ -108,7 +132,7 @@ pub fn pictured(tile: El<Do>, said: El<Do>, end: El<Do>) -> El<Do> {
 #[track_caller]
 pub fn two_lines(name: impl Into<String>, more: impl Into<String>) -> El<Do> {
     column([
-        words(span(name.into(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        words(span(name.into(), BODY.weight(MEDIUM), TEXT)).lines(1),
         words(span(more.into(), SMALL, SECONDARY)).lines(1),
     ])
     .gap(2.0)
@@ -139,6 +163,27 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
     .fade(fade)
     .name(name)
     .help(why)
+    .role(Role::CheckBox)
+    .on(on)
+    .press(does)
+}
+
+/// A file to take or leave, with what there is to say of it beside it.
+#[track_caller]
+pub fn file_tick(path: &str, said: &str, on: bool, does: Offer<Do>) -> El<Do> {
+    let fade = faded(&does);
+    row([
+        check_square(on),
+        words(span(path.to_owned(), SMALL_CODE, TEXT))
+            .cut_middle()
+            .stiff(),
+        words(span(said.to_owned(), SMALL, SECONDARY)),
+    ])
+    .gap(10.0)
+    .side(Align::Start)
+    .round(4.0)
+    .fade(fade)
+    .name(path.to_owned())
     .role(Role::CheckBox)
     .on(on)
     .press(does)

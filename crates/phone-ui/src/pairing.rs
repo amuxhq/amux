@@ -12,7 +12,6 @@ use wire::Platform;
 
 use crate::FromApp;
 use crate::controls::{Tone, button, tick};
-use crate::devices::glyph;
 use crate::does::Do;
 use crate::look::*;
 use crate::rows::*;
@@ -87,7 +86,7 @@ pub fn pairing(view: &PairingView, app: &FromApp) -> El<Do> {
         PairingStage::Asked(ask) => asked(look, &mut sheet, ask),
         PairingStage::Paired => {
             let title = format!("Paired with {name}");
-            sheet.content.push(tile(look, icons::CHECK, ADDED));
+            sheet.content.push(tile(look, icons::CHECK, GOOD));
             sheet
                 .content
                 .push(centred(&title, look.title, INK).role(Role::Heading));
@@ -170,7 +169,9 @@ fn asked(look: &Look, sheet: &mut Sheet, ask: &AskView) {
 }
 
 fn head(look: &Look, sheet: &mut Sheet, platform: Platform, title: &str) {
-    sheet.content.push(tile(look, glyph(platform), INK));
+    sheet
+        .content
+        .push(tile(look, ui_parts::devices::icon(platform), INK));
     sheet
         .content
         .push(centred(title, look.title, INK).role(Role::Heading));

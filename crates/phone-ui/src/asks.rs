@@ -1,7 +1,7 @@
 //! What the agent asks, on a card over the end of its chat in place of the
 //! composer, and every way to answer it.
 
-use app_core::approvals::{KeyLine, KeyLineKind, KeySlot, KeyUse, KeyView};
+use app_core::approvals::{KeyLine, KeyLineKind, KeyOther, KeySlot, KeyUse, KeyView};
 use app_core::asks::{
     AskField, AsksView, FormEntry, FormFieldView, NoteView, PickOffer, QuestionOffers,
     QuestionsView, SwitchView,
@@ -26,7 +26,7 @@ use ui_parts::said::{device, offer};
 use ui_parts::{asking as says, icons, middle, writing};
 
 use crate::FromApp;
-use crate::controls::{Tone, button, buttons, panel, segmented, switch};
+use crate::controls::{Tone, answers, button, panel, segmented, switch};
 use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
@@ -58,6 +58,9 @@ fn answer(outcome: &ChoiceOutcome) -> String {
         other => says::answer(other),
     }
 }
+
+/// Between the icon of what is asked and its words.
+const LEADS: f32 = 10.0;
 
 /// How tall a card has to be for its head and its buttons to stand still, for
 /// somebody who reads at the usual size.
@@ -197,12 +200,8 @@ impl Ask<'_> {
             .into_iter()
             .filter(|(_, does)| **does != Offered::Hidden);
         let items: Vec<_> = items.map(|(name, does)| item(name, does)).collect();
-        row([
-            middle(mark(icon, 16.0, ON_ACCENT))
-                .size(24.0, 24.0)
-                .round(12.0)
-                .fill(ACCENT)
-                .stiff(),
+        let head = row([
+            mark(icon, look.grown(20.0).min(32.0), YOU).stiff(),
             words(span(
                 says::headline(&card.body),
                 look.body.weight(SEMIBOLD),
@@ -224,7 +223,21 @@ impl Ask<'_> {
                     .menu(items)
             }),
         ])
-        .gap(10.0)
+        .gap(LEADS)
+        .cross(Align::Middle);
+        // Why it is asked belongs to the question, and stands under it.
+        let why = match &card.body {
+            AskBody::Key { why, .. } => why,
+            AskBody::SetUp { about, .. } => about,
+            _ => return head,
+        };
+        let why = words(span(why.clone(), look.under, MUTED)).selects().pads([
+            0.0,
+            0.0,
+            0.0,
+            look.grown(20.0).min(32.0) + LEADS,
+        ]);
+        column([head, why]).gap(1.0)
     }
 
     /// What became of the answer that was given.
@@ -233,13 +246,13 @@ impl Ask<'_> {
         match &self.view.card.state {
             CardState::Open | CardState::Sending => nothing(),
             CardState::Rejected(refusal) => {
-                said(format!("Not sent · {}", writing::refusal(refusal)), REMOVED)
+                said(format!("Not sent · {}", writing::refusal(refusal)), FAILURE)
             }
             CardState::NotConfirmed => {
                 let again = self.answer("Resend", Tone::First, &self.view.resend);
                 let drop = self.answer("Discard", Tone::Beside, &self.view.discard);
                 let why = said(says::NOT_CONFIRMED.to_owned(), MUTED);
-                column([why, buttons(self.look, vec![again, drop])]).gap(12.0)
+                column([why, answers(self.look, vec![drop, again])]).gap(12.0)
             }
             CardState::Dismissed => {
                 let why = "The agent exited with this open. Resume it to carry on.";
@@ -281,7 +294,6 @@ impl Ask<'_> {
                 vec![named, lines, self.why(reason)]
             }
             AskBody::SetUp {
-                about,
                 summary,
                 path,
                 patch,
@@ -297,8 +309,8 @@ impl Ask<'_> {
                 });
                 let warning = maybe((!warning.is_empty()).then_some(warning), |warning| {
                     row([
-                        mark(icons::CIRCLE_ALERT, look.grown(16.0), NEARLY_OUT).stiff(),
-                        line(&look.parts, warning, look.detail, NEARLY_OUT).grow(),
+                        mark(icons::CIRCLE_ALERT, look.grown(16.0), CAUTION).stiff(),
+                        line(&look.parts, warning, look.detail, CAUTION).grow(),
                     ])
                     .gap(8.0)
                     .cross(Align::Start)
@@ -317,9 +329,8 @@ impl Ask<'_> {
                 let adds = maybe((!adds.is_empty()).then_some(rows), |rows| {
                     column(rows.collect::<Vec<_>>()).gap(10.0)
                 });
-                let about = words(span(about.clone(), look.detail, MUTED));
                 let edit = maybe((!patch.is_empty()).then_some(()), |()| self.edit());
-                vec![about, adds, named, edit, self.why(summary), warning]
+                vec![self.why(summary), adds, named, edit, warning]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
             AskBody::Tool { arguments, .. } => vec![self.given(arguments)],
@@ -376,9 +387,8 @@ impl Ask<'_> {
                 });
                 vec![self.why(reason), well(column(facts).gap(16.0))]
             }
-            AskBody::Key { why, .. } => {
-                let lines = maybe(self.view.key.as_ref(), |key| self.key_lines(key));
-                vec![self.why(why), lines]
+            AskBody::Key { .. } => {
+                vec![maybe(self.view.key.as_ref(), |key| self.key_lines(key))]
             }
             AskBody::Unknown => vec![self.why(UNKNOWN)],
         };
@@ -431,8 +441,21 @@ impl Ask<'_> {
         parts.push(maybe((!others.is_empty()).then_some(others), |others| {
             column(others).gap(8.0)
         }));
-        parts.push(self.more("Reply Instead", &view.reply));
+        // The other ways on stand together, quieter than the answers.
+        let other = view.key.as_ref().and_then(other_key);
+        let ways = [self.more("Reply Instead", &view.reply)].into_iter();
+        let ways = ways.chain(other.map(|it| self.more(&it.label, &it.turn)));
+        parts.push(self.ways(ways.collect()));
         parts
+    }
+
+    fn ways(&self, all: Vec<El<Do>>) -> El<Do> {
+        let all: Vec<_> = all.into_iter().filter(|it| !it.is_nothing()).collect();
+        match (all.is_empty(), self.look.stacks()) {
+            (true, _) => nothing(),
+            (_, true) => column(all).cross(Align::Start),
+            (_, false) => row(all).gap(18.0),
+        }
     }
 
     /// The buttons under it all, which stay as the rest scrolls.
@@ -469,7 +492,10 @@ impl Ask<'_> {
             }
             (refuse, _) => vec![self.answer("Deny…", Tone::Beside, refuse)],
         };
-        let all = |first: El<Do>| buttons(look, [first].into_iter().chain(refuses()).collect());
+        let all = |main: El<Do>| {
+            let refuses: Vec<_> = refuses();
+            answers(look, refuses.into_iter().rev().chain([main]).collect())
+        };
         match (&view.card.body, &view.link) {
             (AskBody::Unknown, _) => self.answer("Interrupt", Tone::Beside, stop),
             (AskBody::Link { .. }, Some(link)) if !link.opened && link.open != Offered::Hidden => {
@@ -537,8 +563,8 @@ impl Ask<'_> {
             self.answer(&answer(&it.outcome), tone, &it.press)
         };
         let others = note.others.iter().map(|it| of(it, Tone::Beside));
-        let all = [of(&note.send, Tone::First)].into_iter().chain(others);
-        buttons(self.look, all.collect())
+        let all = others.rev().chain([of(&note.send, Tone::First)]);
+        answers(self.look, all.collect())
     }
 
     fn why(&self, said: &str) -> El<Do> {
@@ -559,7 +585,13 @@ impl Ask<'_> {
         if *does == Offered::Hidden {
             return nothing();
         }
-        self.leads(said, offer(does))
+        let said = span(said.to_owned(), self.look.detail.weight(MEDIUM), MUTED);
+        words(said)
+            .lines(1)
+            .pad_xy(0.0, 7.0)
+            .round(6.0)
+            .press(offer(does))
+            .stiff()
     }
 
     /// Words at the start of a line that go somewhere when pressed.
@@ -649,14 +681,14 @@ impl Ask<'_> {
                     .cross(Align::Start),
             }
         }))
-        .gap(9.0)
+        .gap(7.0)
     }
 
     fn key_line(&self, it: &KeyLine) -> El<Do> {
         let look = self.look;
         let (set, ink) = match it.kind {
             KeyLineKind::Words => (look.detail, INK),
-            KeyLineKind::Good => (look.detail.weight(SEMIBOLD), ADDED),
+            KeyLineKind::Good => (look.detail.weight(SEMIBOLD), GOOD),
             KeyLineKind::Code => (look.small_mono, INK),
         };
         let said = words(span(it.said.clone(), set, ink));
@@ -686,20 +718,20 @@ impl Ask<'_> {
         let look = self.look;
         let warned = |said: El<Do>| {
             row([
-                mark(icons::CIRCLE_ALERT, look.grown(16.0), NEARLY_OUT).stiff(),
+                mark(icons::CIRCLE_ALERT, look.grown(16.0), CAUTION).stiff(),
                 said.selects().grow(),
             ])
             .gap(8.0)
             .cross(Align::Start)
         };
         let warning = key.warning.iter();
-        let warning = warning.map(|it| warned(words(span(it.clone(), look.detail, NEARLY_OUT))));
+        let warning = warning.map(|it| warned(words(span(it.clone(), look.detail, CAUTION))));
         let script = key.script.iter().map(|it| {
-            let ink = if it.warns { NEARLY_OUT } else { MUTED };
+            let ink = if it.warns { CAUTION } else { MUTED };
             let said = span(format!("{} ", it.said), look.detail, ink);
             // Its two words are pressed as one.
             let label = it.label.replace(' ', "\u{a0}");
-            let more = span(label, look.detail, ACCENT).link(0);
+            let more = span(label, look.detail, INK).under(FAINT).link(0);
             let said = rich([said, more]).links([Link {
                 press: offer(&it.open),
                 help: String::new(),
@@ -710,7 +742,10 @@ impl Ask<'_> {
                 false => said.selects(),
             }
         });
-        let slots = key.slots.iter().map(|slot| self.key_slot(slot));
+        let slots = key.slots.iter().map(|slot| {
+            let other = slot.other.as_ref().filter(|_| other_key(key).is_none());
+            self.key_slot(slot, other)
+        });
         let tick = key.tick.iter().map(|it| {
             let said = words(span(it.label.clone(), look.body, INK));
             let turn = switch(look, &it.label, it.on, offer(&it.turn));
@@ -719,7 +754,7 @@ impl Ask<'_> {
         warning.chain(script).chain(slots).chain(tick).collect()
     }
 
-    fn key_slot(&self, slot: &KeySlot) -> El<Do> {
+    fn key_slot(&self, slot: &KeySlot, other: Option<&KeyOther>) -> El<Do> {
         let look = self.look;
         let named = maybe((!slot.name.is_empty()).then_some(&slot.name), |name| {
             words(span(name.clone(), look.detail.weight(MEDIUM), INK))
@@ -743,9 +778,7 @@ impl Ask<'_> {
             let field = self.written(AskField::Key(slot.at, it.line), 1.0, 1.0);
             column([label, field, note]).gap(5.0)
         });
-        let other = maybe(slot.other.as_ref(), |other| {
-            self.more(&other.label, &other.turn)
-        });
+        let other = maybe(other, |other| self.more(&other.label, &other.turn));
         let entered = [named].into_iter().chain(picks).chain(lines);
         column(entered.chain([other])).gap(8.0)
     }
@@ -833,7 +866,7 @@ impl Ask<'_> {
             }
         };
         let problem = view.problem.as_ref().map(says::problem);
-        parts.extend(problem.map(|it| words(span(it, look.detail, REMOVED))));
+        parts.extend(problem.map(|it| words(span(it, look.detail, FAILURE))));
         column(parts).gap(4.0)
     }
 
@@ -985,12 +1018,12 @@ impl Ask<'_> {
             true => sign.fill(INK),
             false => sign.border(1.5, FAINT),
         };
-        let edge = if picked { INK } else { INK.alpha(0, 0) };
+        let edge = if picked { INK } else { LINE };
         row([sign, said.grow()])
             .gap(12.0)
             .pad_xy(14.0, 11.0)
-            .fill(SUNKEN)
-            .border(1.5, edge)
+            .fill(INSET)
+            .border(if picked { 1.5 } else { 1.0 }, edge)
             .round(CONTROL + 1.0)
             .held(HELD)
             .role(if many {
@@ -1013,7 +1046,7 @@ impl Ask<'_> {
         }
         runs.extend(question.question_runs.iter().cloned());
         let (said, ink) = match &offers.summary {
-            QuestionAnswerSummary::Unanswered => ("Not answered".to_owned(), ACCENT),
+            QuestionAnswerSummary::Unanswered => ("Not answered".to_owned(), YOU),
             QuestionAnswerSummary::Skipped => ("Skipped".to_owned(), INK),
             QuestionAnswerSummary::SecretAnswered => ("answered (hidden)".to_owned(), INK),
             QuestionAnswerSummary::Answered { labels, other } => {
@@ -1055,7 +1088,7 @@ impl Ask<'_> {
                 self.answer(&next, Tone::First, &own.next)
             });
             let skip = self.answer("Skip", Tone::Beside, &own.skip);
-            buttons(self.look, vec![skip, next])
+            answers(self.look, vec![skip, next])
         } else {
             nothing()
         };
@@ -1063,11 +1096,21 @@ impl Ask<'_> {
     }
 }
 
+/// The way to another key than the one asked about, which stands with the
+/// other ways on. Of several keys each has its own under it.
+fn other_key(key: &KeyView) -> Option<&KeyOther> {
+    match &key.slots[..] {
+        [only] => only.other.as_ref(),
+        _ => None,
+    }
+}
+
 /// Behind what the agent gave as it is.
 fn well(what: El<Do>) -> El<Do> {
     layers([what])
-        .pad_xy(14.0, 11.0)
-        .fill(SUNKEN)
+        .pad_xy(12.0, 10.0)
+        .fill(INSET)
+        .border(1.0, LINE)
         .round(CONTROL)
         .clip()
         .slides_whole()

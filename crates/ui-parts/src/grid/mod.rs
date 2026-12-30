@@ -40,7 +40,7 @@ use crate::Does;
 use crate::ansi::{FAILED, INK, lifted};
 
 const MARK: Shade = Shade::hex(0xC6C6CC, 0x48484C);
-const WASH: Shade = Shade::hex(0x0071C2, 0x3B90DF).alpha(64, 82);
+const WASH: Shade = crate::shades::ACCENT.alpha(64, 82);
 const BLINK: Duration = Duration::from_millis(550);
 /// How often a row goes by while a selection is dragged past an edge.
 const PULL: Duration = Duration::from_millis(50);

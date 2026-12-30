@@ -18,12 +18,13 @@ use crate::look::*;
 
 /// How wide what leads a row is, and between it and the words.
 pub const LEAD: f32 = 20.0;
-const BETWEEN: f32 = 14.0;
-/// Between a row's ends and what is in it.
-pub const PAD: f32 = 16.0;
+const BETWEEN: f32 = 12.0;
+/// Between a row's ends and what is in it: on a page, its margin, so that a
+/// row stands under its heading and is lit from edge to edge.
+pub const PAD: f32 = MARGIN;
 
 /// Between one part of a page and the next.
-pub const BETWEEN_PARTS: f32 = 16.0;
+pub const BETWEEN_PARTS: f32 = 20.0;
 
 /// A page of parts one under another, scrolled. Each part keeps its own
 /// margin: a group and a paragraph do not stand alike.
@@ -33,7 +34,7 @@ pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -
     let parts = column(parts)
         .gap(BETWEEN_PARTS)
         .pads([top + 8.0, right, bottom + 24.0, left]);
-    scroll(key, parts).fades(GROUND)
+    scroll(key, parts).fades(app.ground)
 }
 
 /// What a page says in words alone, in from the edge.
@@ -44,15 +45,19 @@ pub fn margin(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 /// Rows one under another with a line between them, which starts `from` in,
 /// where their words do.
 pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
-    let rows = ruled(look, from, rows);
-    match rows.is_nothing() {
-        true => rows,
-        false => column([rows]).pad_xy(MARGIN, 0.0),
-    }
+    lined(look, [from, PAD], rows)
 }
 
-/// [`group`], in what has the page's margin already.
+/// [`group`], on a ground of its own, which the lines go to the end of.
 pub fn ruled(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    lined(look, [from, 0.0], rows)
+}
+
+fn lined(
+    look: &Look,
+    [from, before_end]: [f32; 2],
+    rows: impl IntoIterator<Item = El<Do>>,
+) -> El<Do> {
     let rows: Vec<_> = rows.into_iter().filter(|one| !one.is_nothing()).collect();
     if rows.is_empty() {
         return nothing();
@@ -61,7 +66,7 @@ pub fn ruled(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> 
     for (at, one) in rows.into_iter().enumerate() {
         if at > 0 {
             let line = column([]).height(look.hair).fill(LINE).grow();
-            all.push(row([column([]).width(from).stiff(), line]));
+            all.push(row([line]).pads([0.0, before_end, 0.0, from]));
         }
         all.push(one);
     }
@@ -96,13 +101,13 @@ pub fn line_in(look: &Look, inset: f32, lead: El<Do>, what: El<Do>, trail: El<Do
     };
     row([lead, what.grow(), trail])
         .gap(BETWEEN)
-        .pad_xy(inset, 12.0)
+        .pad_xy(inset, 10.0)
         .least(0.0, look.grown(48.0))
 }
 
 /// A title, with a quieter line or two under it.
 pub fn said(look: &Look, title: &str, set: Type, ink: Shade, under: Option<&str>) -> El<Do> {
-    titled(title, set, ink, under, look.detail)
+    titled(title, set, ink, under, look.under)
 }
 
 /// [`said`], what is under the title set as a note on it.
@@ -215,8 +220,8 @@ pub fn heading(look: &Look, title: &str, under: Option<&str>) -> El<Do> {
 
 /// What the rows under it are, in capitals.
 pub fn caps(look: &Look, said: &str) -> El<Do> {
-    let set = look.caption.weight(SEMIBOLD);
-    words(span(said.to_uppercase(), set, FAINT))
+    let set = look.caption.sized(12.0 * look.text).weight(SEMIBOLD);
+    words(span(said.to_uppercase(), set, MUTED))
         .name(said.to_owned())
         .role(Role::Heading)
 }
@@ -263,10 +268,9 @@ fn beside(it: Beside) -> El<Do> {
 
 /// What the rows under it are, in a phrase: "Ready to pair".
 pub fn header(look: &Look, said: &str) -> El<Do> {
-    let inset = MARGIN + 4.0;
     let set = look.detail.weight(SEMIBOLD);
     let said = words(span(said.to_owned(), set, MUTED)).role(Role::Heading);
-    column([said]).pads([4.0, MARGIN, 0.0, inset])
+    column([said]).pads([4.0, MARGIN, 0.0, MARGIN])
 }
 
 /// Words with code between backticks.
@@ -283,7 +287,7 @@ pub fn coded(look: &Look, said: &str, ink: Shade) -> Vec<Span> {
 
 /// A small word on a ground of its own at a row's end, to be pressed.
 pub fn pill(look: &Look, said: &str) -> El<Do> {
-    let word = words(span(said.to_owned(), look.detail.weight(SEMIBOLD), INK)).lines(1);
+    let word = words(span(said.to_owned(), look.detail.weight(MEDIUM), INK)).lines(1);
     middle(word)
         .height(look.grown(32.0).max(32.0))
         .pad_xy(14.0, 0.0)
@@ -325,10 +329,19 @@ pub fn centred(said: &str, set: Type, ink: Shade) -> El<Do> {
 
 /// Something under way, said with a dot, in the middle of the width.
 pub fn waiting(look: &Look, said: &str) -> El<Do> {
-    let set = look.detail.weight(SEMIBOLD);
-    let words = words(span(said.to_owned(), set, MUTED));
-    let line = row([dot(MUTED), words]).gap(8.0);
-    column([line.side(Align::Middle)]).pads([12.0, 0.0, 4.0, 0.0])
+    let line = under_way(look, said).side(Align::Middle);
+    column([line]).pads([12.0, 0.0, 4.0, 0.0])
+}
+
+/// The same under what it is about.
+pub fn under_way(look: &Look, said: &str) -> El<Do> {
+    let words = words(span(said.to_owned(), look.detail, MUTED));
+    row([dot(MUTED), words]).gap(8.0)
+}
+
+/// What a sheet asks, over all it says.
+pub fn headline(look: &Look, said: impl Into<String>) -> El<Do> {
+    words(span(said.into(), look.asks, INK)).role(Role::Heading)
 }
 
 /// A sheet's inside, or a page that asks for one thing: what it says down to
@@ -340,13 +353,13 @@ pub fn asking(app: &FromApp, key: &str, content: Vec<El<Do>>, foot: Vec<El<Do>>)
     let [top, right, bottom, left] = app.around.clear();
     let content = column(content)
         .gap(12.0)
-        .pads([top + 24.0, right + MARGIN, 16.0, left + MARGIN]);
+        .pads([top + 16.0, right + MARGIN, 16.0, left + MARGIN]);
     let foot = column(foot)
         .gap(10.0)
         .pads([0.0, right + MARGIN, bottom + 16.0, left + MARGIN]);
     if app.look.stacks() {
         let both = column([content, foot]);
-        return scroll(key, both).fades(GROUND).grow_down();
+        return scroll(key, both).fades(app.ground).grow_down();
     }
-    column([scroll(key, content).fades(GROUND), foot]).grow_down()
+    column([scroll(key, content).fades(app.ground), foot]).grow_down()
 }

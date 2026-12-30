@@ -10,7 +10,6 @@ use ui_parts::said::offer;
 
 use crate::FromApp;
 use crate::controls::{Tone, answers, button};
-use crate::devices::glyph;
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
@@ -32,7 +31,7 @@ pub fn secrets(it: &SecretsPage, app: &FromApp) -> El<Do> {
     parts.extend(it.about.as_ref().map(quiet));
     let mut rows: Vec<_> = it.secrets.iter().map(|it| secret(look, it)).collect();
     let ink = match it.add.act {
-        Offer::Ready(_) => ACCENT,
+        Offer::Ready(_) => INK,
         _ => FAINT,
     };
     let add = action(look, Some(icons::PLUS), &it.add.label, ink);
@@ -99,13 +98,13 @@ fn secret(look: &Look, it: &SecretRow) -> El<Do> {
 /// The whole row asks whether it may be let in, where it may.
 fn opener(look: &Look, it: &OpensRow) -> El<Do> {
     let does = match &it.let_in {
-        Some(does) => words(span(does.label.clone(), look.detail, ACCENT)).unsaid(),
-        None if it.can => mark(icons::CHECK, look.grown(20.0).min(30.0), MUTED),
+        Some(does) => pill(look, &does.label).unsaid(),
+        None if it.can => mark(icons::CHECK, look.grown(20.0).min(30.0), GOOD),
         None => nothing(),
     };
     let row = line(
         look,
-        lead(look, glyph(it.platform)),
+        lead(look, ui_parts::devices::icon(it.platform)),
         column(two(look, &it.name, &it.line, MUTED)).gap(2.0),
         does,
     )
@@ -154,7 +153,7 @@ pub fn asks(page: &SecretsPage, it: &SecretSheet, app: &FromApp) -> El<Do> {
         column([label, place].into_iter().chain(note).collect::<Vec<_>>()).gap(6.0)
     }));
     let problem = it.problem.as_ref();
-    let problem = problem.map(|said| words(span(said.clone(), look.detail, REMOVED)).selects());
+    let problem = problem.map(|said| words(span(said.clone(), look.detail, FAILURE)).selects());
     let away = button(
         look,
         &it.put_away.label,

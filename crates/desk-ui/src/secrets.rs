@@ -28,7 +28,7 @@ pub fn secrets_middle(desk: &DeskScreen) -> El<Do> {
         return waiting("Loading secrets").grow();
     }
     let about = it.about.as_ref();
-    let about = about.map(|said| words(span(said.clone(), ROW, SECONDARY)));
+    let about = about.map(|said| words(span(said.clone(), BODY, SECONDARY)).leading(3.0));
     let mut rows: Vec<_> = it.secrets.iter().map(secret).collect();
     if rows.is_empty() {
         rows.push(noted("None saved yet", "", []));
@@ -78,7 +78,7 @@ fn secret(it: &SecretRow) -> El<Do> {
     listed(
         device_tile(icons::KEY, TILE),
         column([
-            words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+            words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
             more,
         ])
         .gap(2.0),
@@ -90,7 +90,7 @@ fn secret(it: &SecretRow) -> El<Do> {
 fn opener(it: &OpensRow) -> El<Do> {
     let end = match &it.let_in {
         Some(it) => small_button(&it.label, Tone::Quiet, offer(&it.act)),
-        None if it.can => mark(icons::CHECK, 16.0, SECONDARY).name("Can open them"),
+        None if it.can => mark(icons::CHECK, 15.0, GOOD).name("Can open them"),
         None => nothing(),
     };
     listed(
@@ -115,10 +115,15 @@ pub fn asks(page: &SecretsPage, it: &SecretSheet, keys: Option<&KeysWanted>) -> 
         Tone::Primary
     };
     let shown = column([
-        words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
-        maybe(it.words.as_ref(), |said| {
-            words(span(said.clone(), BODY, SECONDARY)).selects()
-        }),
+        column([
+            words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            maybe(it.words.as_ref(), |said| {
+                words(span(said.clone(), BODY, SECONDARY))
+                    .leading(3.0)
+                    .selects()
+            }),
+        ])
+        .gap(8.0),
         lines,
         refused(it.problem.clone()),
         row([

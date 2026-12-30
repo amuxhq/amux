@@ -6,7 +6,6 @@ use app_core::{FieldId, Offer as Offered};
 use gui::el::{El, Offer, column, hosted, layers, maybe, nothing, row, words};
 use gui::geom::size;
 use gui::text::span;
-use gui::window::accesskit::Role;
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::marking::{Marks, badge, extent, marked};
 use ui_parts::said::offer;
@@ -59,7 +58,7 @@ pub fn report(open: &OpenReport, app: &FromApp) -> El<Do> {
     let look = app.look;
     if let Some(question) = &open.question {
         let content = vec![
-            words(span("Throw away this report?", look.title, INK)).role(Role::Heading),
+            headline(look, "Throw away this report?"),
             words(span("What you wrote isn’t sent.", look.body, MUTED)),
         ];
         let foot = vec![buttons(
@@ -104,7 +103,7 @@ pub fn report(open: &OpenReport, app: &FromApp) -> El<Do> {
     };
     let foot = vec![
         field_box(look, &FieldId::ReportNote, (2.0, 3.0)),
-        maybe(failed, |failed| quiet(failed, REMOVED)),
+        maybe(failed, |failed| quiet(failed, FAILURE)),
         quiet(records.to_owned(), FAINT),
         send,
     ];
@@ -200,7 +199,7 @@ fn sent(reference: &str, app: &FromApp) -> El<Do> {
         Offer::Ready(Do::Copy(reference.to_owned())),
     );
     let content = vec![
-        words(span("Report sent", look.title, INK)).role(Role::Heading),
+        headline(look, "Report sent"),
         words(span(
             format!("Quote {reference} if you write to us about it."),
             look.body,

@@ -397,7 +397,7 @@ fn runs_on(
         for (at, (one, warns)) in rest.iter().enumerate() {
             let ink = match (at < effort, warns) {
                 (true, _) => MUTED,
-                (_, true) => REMOVED,
+                (_, true) => FAILURE,
                 _ => INK,
             };
             let apart = if at < effort { " " } else { " · " };

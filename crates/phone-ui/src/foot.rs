@@ -66,7 +66,7 @@ pub fn floats(look: &Look, what: El<Do>) -> El<Do> {
 
 /// What a bar is about: how much there is of what, and its icon.
 pub fn about(look: &Look, icon: Drawing, said: String) -> El<Do> {
-    let icon = mark(icon, look.grown(20.0), ACCENT).stiff();
+    let icon = mark(icon, look.grown(20.0), MUTED).stiff();
     let said = words(span(said, look.body, MUTED)).lines(1);
     row([icon, said]).gap(10.0).pads([0.0, 0.0, 0.0, 16.0])
 }

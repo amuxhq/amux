@@ -133,7 +133,8 @@ pub use composer::message_box;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Kept, Made, Still, Work, read_picture};
 pub use fields::{Hosts, OVERVIEW_TAB, Written, number, written};
-use gui::el::{El, Offer, layers};
+use gui::color::Shade;
+use gui::el::{El, Offer, column, layers};
 use gui::window::Around;
 pub use look::{Look, System, code_at, theme};
 use ui_parts::feed::leads;
@@ -144,6 +145,8 @@ pub use web::WebNow;
 /// What the app gives a page beside the core's value.
 pub struct FromApp<'a> {
     pub around: &'a Around,
+    /// What the place stands on ([`ground`]).
+    pub ground: Shade,
     pub look: &'a Rc<Look>,
     pub now: &'a Now,
     pub drawn: &'a Drawn,
@@ -165,6 +168,15 @@ pub struct FromApp<'a> {
     pub web: WebNow,
 }
 
+/// What a place stands on. A sheet is raised: in the dark nothing else tells
+/// it from the page under it.
+pub fn ground(place: &PhonePlace) -> Shade {
+    match place {
+        PhonePlace::Sheet(_) => look::RAISED,
+        _ => look::GROUND,
+    }
+}
+
 /// What stands in a place and its fields, where that is drawn here and is on
 /// the phone now. The `around` of a sheet is its own.
 pub fn page(
@@ -183,7 +195,10 @@ pub fn page(
         }
         PhonePlace::Card(id) => overview::card(screen, id, app).map(|card| (card, Vec::new())),
         PhonePlace::Page(page) => on_stack(screen, page, app),
-        PhonePlace::Sheet(_) => in_sheet(screen).map(|what| sheet(screen, what, app)),
+        PhonePlace::Sheet(_) => in_sheet(screen).map(|what| {
+            let (what, fields) = sheet(screen, what, app);
+            (column([what.grow_down()]).fill(app.ground), fields)
+        }),
     }?;
     // Over all there is, and so in the one view that nothing covers.
     let is_sheet = matches!(place, PhonePlace::Sheet(_));

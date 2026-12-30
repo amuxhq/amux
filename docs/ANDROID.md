@@ -212,7 +212,8 @@ tinting never washes neutral surfaces with colour.
 
 - **Tonal surfaces and hairlines:** Material 3 neutral tonal surfaces with `1.dp`
   hairlines and subtle elevation replace iOS glass materials. Sheets and
-  dialogs sit on `raised`, and a card inside one on `sunken`; a card or text
+  dialogs sit on `raised`, and a card inside one on `sunken`, or outlined on
+  the inset where the page draws it; a card or text
   field reads the surface it sits on (`AmuxTheme.cardFill`,
   `AmuxTheme.backdrop`) rather than picking a fill.
 - **Navigation and Back:** a 2-tab Material 3 `NavigationBar` (**Agents**,

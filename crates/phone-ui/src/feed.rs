@@ -175,7 +175,7 @@ fn row_of(look: &Look, takes_words: bool, shown: &Shown) -> El<Do> {
         _ => step(look, shown),
     };
     let closing = maybe(shown.row.closing.as_ref(), |closing| {
-        let ink = if closing.failed { REMOVED } else { MUTED };
+        let ink = if closing.failed { FAILURE } else { MUTED };
         let said = words(span(closing.words.clone(), look.detail, ink));
         column([said]).pad_xy(0.0, 6.0)
     });
@@ -222,7 +222,7 @@ struct Fold {
 }
 
 fn folds(look: &Look, shown: &Shown, fold: Fold) -> El<Do> {
-    let ink = if fold.failed { REMOVED } else { MUTED };
+    let ink = if fold.failed { FAILURE } else { MUTED };
     let line = row([
         words(span(fold.said, look.detail, ink)).lines(if look.stacks() { 3 } else { 1 }),
         maybe(fold.open, |open| {

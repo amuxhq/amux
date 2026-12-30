@@ -49,11 +49,11 @@ pub fn found(
     let said = column([
         words(span(name.to_owned(), look.body, INK)),
         maybe(detail, |detail| {
-            words(span(detail.clone(), look.detail, MUTED))
+            words(span(detail.clone(), look.under, MUTED))
         }),
     ]);
     let ticked = maybe(chosen.then_some(icons::CHECK), |check| {
-        mark(check, look.grown(18.0), ACCENT)
+        mark(check, look.grown(18.0), INK)
     });
     line(look, lead, said.gap(2.0), ticked)
         .held(HELD)
@@ -64,7 +64,7 @@ pub fn found(
 }
 
 pub fn quiet(look: &Look, said: &str) -> El<Do> {
-    words(span(said.to_owned(), look.detail, MUTED)).pad_xy(MARGIN + PLAIN, 0.0)
+    words(span(said.to_owned(), look.detail, MUTED)).pad_xy(MARGIN, 0.0)
 }
 
 /// Such a list, over the field that searches it at the foot where a thumb is.
@@ -78,5 +78,5 @@ pub fn searched(key: &str, field: &FieldId, parts: Vec<El<Do>>, app: &FromApp) -
             .pads([top + 4.0, right, 16.0, left]);
     let search = search_field(look, field, false, Offer::Hidden, Offer::Hidden);
     let foot = column([search]).pads([8.0, right + MARGIN, bottom + 10.0, left + MARGIN]);
-    column([scroll(key, parts).fades(GROUND).grow_down(), foot]).grow_down()
+    column([scroll(key, parts).fades(app.ground).grow_down(), foot]).grow_down()
 }

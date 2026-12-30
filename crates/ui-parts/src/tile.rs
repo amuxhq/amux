@@ -40,7 +40,7 @@ pub fn provider_tile<A>(look: &Look, provider: &str, name: &str, side: f32) -> E
     middle(shown)
         .size(side, side)
         .round(side * 0.3)
-        .fill(look.well)
+        .fill(look.inset)
         .border(1.0, look.line)
         .stiff()
 }
@@ -51,7 +51,7 @@ pub fn device_tile<A>(look: &Look, icon: Drawing, side: f32) -> El<A> {
     middle(mark(icon, side * 0.56, look.secondary))
         .size(side, side)
         .round(side * 0.3)
-        .fill(look.well)
+        .fill(look.inset)
         .border(1.0, look.line)
         .stiff()
 }

@@ -20,11 +20,11 @@ use gui::window::Key;
 
 use crate::composer::{coded, with_code};
 use crate::controls::{
-    Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
+    Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, value, waiting,
 };
 use crate::does::Shares;
 use crate::fields::{boxed, line_field, refused};
-use crate::forms::{card, group, link, noted, tick, two_lines, wide_page};
+use crate::forms::{card, file_tick, group, noted, page as page_of, set_in, titled, two_lines};
 use crate::personal::{page_over, personal_page, personal_row, text};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
@@ -35,8 +35,6 @@ use crate::{Do, icons, middle};
 const TILE: f32 = 28.0;
 /// The tallest a script is before it scrolls.
 const SCRIPT: f32 = 320.0;
-/// Past this a line of words and what is done about it stand too far apart.
-const WIDEST: f32 = 680.0;
 /// A sheet that lists everything there is to choose, each with a line of its
 /// own and a button.
 const WITH_CHOICES: f32 = 560.0;
@@ -56,10 +54,10 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     }
     let mut parts = Vec::new();
     if let Some(about) = &page.about {
-        parts.push(words(span(about.clone(), ROW, SECONDARY)));
+        parts.push(words(span(about.clone(), BODY, SECONDARY)).leading(3.0));
     }
     parts.extend(page.yours.iter().map(notice_card));
-    parts.extend(page.providers.iter().map(|at| providers(at, now)));
+    parts.extend(page.providers.iter().map(|at| providers(at, now, card)));
     if !page.repositories.is_empty() {
         let rows = page.repositories.iter().map(repository);
         parts.push(group("Repositories", rows, ""));
@@ -69,7 +67,7 @@ pub fn sandboxes_middle(desk: &DeskScreen, now: &Now) -> El<Do> {
     parts.push(group("Every Sandbox Has", rows, &page.reads_everything));
     let unknown = page.unknown.iter();
     parts.extend(unknown.map(|it| group(&it.title, it.rows.iter().map(unknown_row), "")));
-    let page = wide_page("sandboxes", WIDEST, parts);
+    let page = page_of("sandboxes", parts);
     column([page]).grow_down().grow()
 }
 
@@ -81,7 +79,7 @@ fn of_repository(it: &RepositoryPage) -> El<Do> {
         group(&at.title, at.rows.iter().map(sandbox), foot)
     });
     let parts: Vec<_> = [head].into_iter().chain(groups).collect();
-    let page = wide_page("a repository's sandboxes", WIDEST, parts);
+    let page = page_of("a repository's sandboxes", parts);
     column([page]).grow_down().grow()
 }
 
@@ -120,9 +118,14 @@ pub(crate) fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = E
 }
 
 /// What sandboxes run on or could, a card for each kind.
-pub(crate) fn providers(it: &ProviderGroup, now: &Now) -> El<Do> {
+pub(crate) fn providers(
+    it: &ProviderGroup,
+    now: &Now,
+    on: impl FnOnce(Vec<El<Do>>) -> El<Do>,
+) -> El<Do> {
     let rows = it.rows.iter().map(|it| provider(it, now));
-    group(&it.title, rows, it.foot.as_deref().unwrap_or_default())
+    let foot = it.foot.as_deref().unwrap_or_default();
+    titled(&it.title, on(rows.collect()), foot)
 }
 
 pub(crate) fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
@@ -135,7 +138,7 @@ pub(crate) fn provider(it: &ProviderRow, now: &Now) -> El<Do> {
     ]);
     // One that can't is there to say why, and is nothing to choose.
     let ink = if it.cannot { SECONDARY } else { TEXT };
-    let name = words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1);
+    let name = words(span(it.name.clone(), BODY.weight(MEDIUM), ink)).lines(1);
     let note = maybe(it.note.as_ref(), |note| {
         words(span(note.clone(), SMALL, SECONDARY))
     });
@@ -180,7 +183,7 @@ fn amount(it: &Amount) -> El<Do> {
     let sizes = it.choices.iter();
     let sizes =
         sizes.map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
-    let chosen = chip(None, it.chosen(), true)
+    let chosen = value(it.chosen())
         .name(format!("{}: {}", it.name, it.chosen()))
         .menu(sizes.collect());
     noted(&it.name, &it.said, [chosen.stiff()])
@@ -225,7 +228,7 @@ fn repository(it: &RepositoryRow) -> El<Do> {
     let line = listed(
         tile(it.mark.as_ref(), false, TILE),
         column([
-            words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+            words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
             rich(more).links(links),
         ])
         .gap(2.0),
@@ -237,18 +240,18 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         None => line,
     };
     let files = it.files.iter().map(|file| {
-        let path = words(span(file.path.clone(), SMALL_CODE, SECONDARY)).cut_middle();
+        let path = words(span(file.path.clone(), SMALL_CODE, TEXT)).cut_middle();
         let said = maybe(file.said.as_ref(), |said| {
-            words(span(said.clone(), SMALL, TERTIARY))
+            words(span(said.clone(), SMALL, SECONDARY))
         });
-        let changed = words(span(file.changed.clone(), SMALL, TERTIARY));
+        let changed = words(span(file.changed.clone(), SMALL, SECONDARY));
         row([
-            mark(icons::FILE, 12.0, TERTIARY).stiff(),
+            mark(icons::FILE_TEXT, 15.0, SECONDARY).stiff(),
             column([path, changed, said]).gap(1.0),
             space(),
             quiet(&file.edit).name(format!("{} {}", file.edit.label, file.path)),
         ])
-        .gap(6.0)
+        .gap(10.0)
     });
     let files: Vec<_> = files.collect();
     match files.is_empty() {
@@ -256,7 +259,7 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         false => column([
             line,
             column(files)
-                .gap(4.0)
+                .gap(9.0)
                 .pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0]),
         ]),
     }
@@ -267,14 +270,26 @@ fn repository(it: &RepositoryRow) -> El<Do> {
 pub fn adds_file(it: Option<&AddsFile>, to: Shares) -> El<Do> {
     maybe(it, |adds| {
         let pick = Do::PickShared(to, adds.root.clone());
-        row([link("Add a File…", SMALL, gui::el::Offer::Ready(pick))])
+        let add = row([
+            middle(mark(icons::PLUS, 14.0, SECONDARY)).size(16.0, 16.0),
+            words(span("Add a File…", BODY, SECONDARY)).lines(1),
+        ]);
+        // In line with the boxes over it, and lit as far around as beneath.
+        let add = add
+            .gap(10.0)
+            .height(SMALL_BUTTON)
+            .pad_xy(6.0, 0.0)
+            .round(CONTROL)
+            .lights()
+            .press(gui::el::Offer::Ready(pick));
+        row([add]).pads([-3.0, 0.0, -3.0, -6.0])
     })
 }
 
 fn signed_in(it: &SignInRow) -> El<Do> {
     let ink = if it.stopped { CAUTION } else { SECONDARY };
     let said = column([
-        words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
         words(span(it.line.clone(), SMALL, ink)).lines(1),
     ]);
     let sign_in = quiet(&it.sign_in).name(format!("{} to {}", it.sign_in.label, it.name));
@@ -348,7 +363,7 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
     ];
     by_hand(kids.into_iter().chain(does), move |room| {
         const ICON: f32 = 15.0;
-        const APART: f32 = 9.0;
+        const APART: f32 = 11.0;
         let said = ICON + APART;
         let buttons = 2..2 + count;
         let wides: Vec<f32> = buttons.clone().map(|at| room.natural(at)).collect();
@@ -366,7 +381,7 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
             room.put(1, rect(said, 0.0, width, tall));
             return tall;
         }
-        let does = 24.0;
+        let does = SMALL_BUTTON;
         if fits {
             let all = tall.max(does);
             room.put(1, rect(said, ((all - tall) / 2.0).round(), width, tall));
@@ -388,8 +403,8 @@ pub fn notice_card(notice: &Notice) -> El<Do> {
         }
         tall + 8.0 + does
     })
-    .pad_xy(12.0, 10.0)
-    .fill(CARD)
+    .pad_xy(13.0, 10.0)
+    .fill(RAISED)
     .border(1.0, LINE)
     .round(CARD_CORNER)
     .name(&*notice.title)
@@ -432,7 +447,13 @@ pub fn asks<'a>(
     let profile = desk.pages.agents.as_ref().map(|it| it.profile.clone());
     let profile = profile.unwrap_or_default();
     let away = &it.put_away;
-    let plain = |said: &String| words(span(said.clone(), BODY, SECONDARY)).selects();
+    let plain = |said: &String| {
+        let parts = ui_parts::said::pressed(said).map(|(part, named)| match named {
+            true => span(part, BODY.weight(MEDIUM), TEXT),
+            false => span(part, BODY, SECONDARY),
+        });
+        rich(parts.collect::<Vec<_>>()).leading(3.0).selects()
+    };
     let shown_code = maybe(it.code.as_ref(), |code| {
         // Read across to another window, a character at a time.
         let code = words(span(code.clone(), CODE.sized(26.0).weight(MEDIUM), TEXT));
@@ -444,7 +465,7 @@ pub fn asks<'a>(
     });
     let ticks = it.ticks.iter().map(|it| {
         let said = it.said.as_deref().unwrap_or_default();
-        tick(&it.path, said, it.on, offer(&it.turn))
+        file_tick(&it.path, said, it.on, offer(&it.turn))
     });
     let ticks: Vec<_> = ticks.collect();
     let title = maybe(it.ticks_title.as_ref(), |title| {
@@ -474,6 +495,7 @@ pub fn asks<'a>(
         };
         let enter = first.and_then(|it| offer(&it.act).ready().cloned());
         let line = line_field(("sandbox", secret), &field.given, SMALL_CODE, typed)
+            .placeholder_set(BODY)
             .placeholder(match (&field.hint, &field.note) {
                 (Some(hint), _) => hint,
                 (None, Some(_)) => "",
@@ -506,9 +528,9 @@ pub fn asks<'a>(
         let foot = maybe(it.foot.as_ref(), |foot| {
             words(span(foot.clone(), SMALL, SECONDARY))
         });
-        column([card(all.iter().map(amount)), foot]).gap(8.0)
+        column([set_in(all.iter().map(amount)), foot]).gap(8.0)
     });
-    let choices = it.providers.iter().map(|at| providers(at, now));
+    let choices = it.providers.iter().map(|at| providers(at, now, set_in));
     let choices: Vec<_> = choices.collect();
     let choices = maybe((!choices.is_empty()).then_some(choices), |all| {
         column(all).gap(18.0)
@@ -516,7 +538,9 @@ pub fn asks<'a>(
     let note = maybe(it.note.as_ref(), |note| {
         column([
             words(span(note.title.clone(), SMALL.weight(SEMIBOLD), TEXT)),
-            words(span(note.words.clone(), SMALL, SECONDARY)).selects(),
+            words(span(note.words.clone(), SMALL, SECONDARY))
+                .leading(3.0)
+                .selects(),
         ])
         .gap(2.0)
         .pad_xy(12.0, 10.0)
@@ -526,7 +550,7 @@ pub fn asks<'a>(
     });
     let losses = maybe((!it.losses.is_empty()).then_some(&it.losses), |all| {
         let rows = all.iter();
-        card(rows.map(|(chat, loses)| two_lines(chat.clone(), loses.clone()).pad_xy(14.0, 10.0)))
+        set_in(rows.map(|(chat, loses)| two_lines(chat.clone(), loses.clone()).pad_xy(14.0, 10.0)))
     });
     let files = it.files.iter().map(|(path, text)| {
         let text = code(text.clone(), CODE, PROSE).leading(3.0).wraps();
@@ -570,10 +594,13 @@ pub fn asks<'a>(
     let mut end = vec![aside, space(), harmless(&away.label, offer(&away.act))];
     end.extend(does);
     let shown = column([
-        words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
-        maybe((!it.words.is_empty()).then_some(&it.words), |said| {
-            column(said.iter().map(plain).collect::<Vec<_>>()).gap(8.0)
-        }),
+        column([
+            words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            maybe((!it.words.is_empty()).then_some(&it.words), |said| {
+                column(said.iter().map(plain).collect::<Vec<_>>()).gap(10.0)
+            }),
+        ])
+        .gap(8.0),
         choices,
         shown_code,
         amounts,

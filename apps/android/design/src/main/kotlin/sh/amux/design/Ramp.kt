@@ -72,8 +72,8 @@ data class AmuxColors(
     /**
      * The accent as a fill that carries a label in [onAccent]: a pill, a
      * button, a chosen chip, the account disc. The dark-mode accent is pale
-     * enough to read as text on black, which leaves white on it at 3.4:1, so
-     * a fill takes a deeper blue there (white on it 5.0:1). Where the accent
+     * enough to read as text on black, which leaves white on it at 4.0:1, so
+     * a fill takes a deeper blue there (white on it 5.1:1). Where the accent
      * is the colour of text or a glyph on a surface, use [accent].
      */
     val accentFill: Color
@@ -88,4 +88,4 @@ data class AmuxColors(
 }
 
 /** The dark-mode [AmuxColors.accentFill]; see there. */
-private val DarkAccentFill = Ramp.rgbToColor(0x2272BD)
+private val DarkAccentFill = Ramp.rgbToColor(0x2B68DC)

@@ -198,6 +198,11 @@ middle, a page in it, and a card that opens over the rail.
 3. **A function describes it.** `usage_middle(desk, now)` in
    `desk-ui/src/usage.rs` takes the part of the value it draws and returns an
    `El`. `screen.rs` says where it goes. Sizes and colours are in `theme.rs`,
+   and the colours the phones have too in `ui-parts/src/shades.rs`: rows on a
+   page are a `card`, whatever stands over the page is `RAISED` (the composer, a
+   request, a notice, a sheet, a menu), and rows or code within that are set
+   into it (`set_in`, `INSET`). Blue says that the person is waited for, or is
+   a link; what is chosen or on is in ink. The rest is there to use:
    buttons, switches and rows in `controls.rs`, pages of settings in `forms.rs`,
    and sentences in `words/usage.rs`; use what is there before making another.
 4. **Something pressed** is `small_button("Redeem…", Tone::Quiet,

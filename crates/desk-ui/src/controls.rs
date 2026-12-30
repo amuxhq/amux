@@ -7,9 +7,9 @@ use std::time::Duration;
 use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
+use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, space, words};
 use gui::geom::{Size, rect, size};
-use gui::text::{Type, span};
+use gui::text::{Span, Type, span};
 use gui::window::accesskit::Role;
 
 use crate::theme::*;
@@ -160,15 +160,33 @@ pub fn answer(name: &str, by: &AnswersBy, tone: Tone, does: Offer<Do>) -> El<Do>
         does,
     )
     .least(0.0, BUTTON)
-    .pad_xy(12.0, 5.0)
+    .pad_xy(10.0, 5.0)
+}
+
+/// Another way on than the buttons beside it: words alone, in line with what
+/// is over them, that light as they are pointed at.
+#[track_caller]
+pub fn aside_button(name: &str, does: Offer<Do>) -> El<Do> {
+    const ROOM: f32 = 7.0;
+    if matches!(does, Offer::Hidden) {
+        return nothing();
+    }
+    let said = words(span(name.to_owned(), BODY.weight(MEDIUM), SECONDARY)).lines(1);
+    let said = middle(said)
+        .height(BUTTON)
+        .pad_xy(ROOM, 0.0)
+        .round(CONTROL)
+        .name(name)
+        .pressable(does);
+    row([said]).pads([0.0, -ROOM, 0.0, -ROOM]).stiff()
 }
 
 /// The same beside words, or in a row of a list.
 #[track_caller]
 pub fn small_button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(said(name, tone, SMALL).cut_middle(), name, tone, does)
-        .height(24.0)
-        .pad_xy(10.0, 0.0)
+    pill(said(name, tone, BODY).cut_middle(), name, tone, does)
+        .height(SMALL_BUTTON)
+        .pad_xy(11.0, 0.0)
         .stiff()
 }
 
@@ -184,11 +202,7 @@ impl Tone {
 }
 
 fn said(name: &str, tone: Tone, set: Type) -> El<Do> {
-    let weight = match tone {
-        Tone::Quiet | Tone::Destructive => REGULAR,
-        Tone::Primary | Tone::Accent | Tone::Destroys => MEDIUM,
-    };
-    words(span(name.to_owned(), set.weight(weight), tone.ink()))
+    words(span(name.to_owned(), set.weight(MEDIUM), tone.ink()))
 }
 
 #[track_caller]
@@ -212,9 +226,20 @@ fn pill(said: El<Do>, name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
 /// A choice as it stands, to press or to open a menu of others.
 #[track_caller]
 pub fn chip(icon: Option<Drawing>, name: &str, opens: bool) -> El<Do> {
+    chip_in(icon, span(name.to_owned(), BODY, SECONDARY), opens)
+}
+
+/// What is set, at the end of a row that says what of: it opens the others.
+#[track_caller]
+pub fn value(set: &str) -> El<Do> {
+    chip_in(None, span(set.to_owned(), BODY.weight(MEDIUM), TEXT), true)
+}
+
+#[track_caller]
+fn chip_in(icon: Option<Drawing>, said: Span, opens: bool) -> El<Do> {
     row([
         maybe(icon, |icon| mark(icon, 13.0, SECONDARY)),
-        words(span(name.to_owned(), BODY, SECONDARY)).lines(1),
+        words(said).lines(1),
         maybe(opens.then_some(icons::CHEVRON_DOWN), |icon| {
             mark(icon, 11.0, TERTIARY)
         }),
@@ -297,22 +322,22 @@ pub fn segmented<'a>(
                 .cross(Align::Middle)
                 .height(24.0)
         });
-        let ink = if picked { ON_COLOR } else { TEXT };
         let shown = layers([
             part,
-            middle(words(span(said.to_owned(), BODY, ink)).lines(1)),
+            middle(words(span(said.to_owned(), BODY, TEXT)).lines(1)),
         ])
         .size(each, 24.0)
-        .round(6.0)
+        .round(CONTROL - 2.0)
         .name(said)
         .role(Role::RadioButton)
         .on(picked);
         match picked {
-            true => shown.fill(ACCENT).press(does),
+            true => shown.fill(THUMB).shadow(KNOB).press(does),
             false => shown.lights().press(does),
         }
     });
     row(choices)
+        .pad(2.0)
         .fill(QUIET)
         .round(CONTROL)
         .stiff()
@@ -405,7 +430,9 @@ pub fn alert(title: String, detail: String, answers: Vec<El<Do>>) -> El<Do> {
         &title,
         column([
             words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
-            words(span(detail, BODY, SECONDARY)).pads([6.0, 0.0, 18.0, 0.0]),
+            words(span(detail, BODY, SECONDARY))
+                .leading(3.0)
+                .pads([7.0, 0.0, 16.0, 0.0]),
             row(end).gap(8.0),
         ])
         .width(SHEET)
@@ -438,7 +465,7 @@ pub fn sheet(name: &str, what: El<Do>) -> El<Do> {
 
 fn over(name: &str, what: El<Do>) -> El<Do> {
     layers([what])
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .clip()
         .shadow(FLOATING)

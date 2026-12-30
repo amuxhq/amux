@@ -68,7 +68,7 @@ pub fn agent(look: &Look, it: &AgentRow, line: Option<&(String, bool)>, ruled: b
         }),
     };
     let said = maybe(line, |(said, caution)| {
-        let ink = if *caution { ACCENT } else { MUTED };
+        let ink = if *caution { YOU } else { MUTED };
         own_words(look, &fleet.second_line, said, ink).lines(if needs || large { 2 } else { 1 })
     });
     let below = row([said, space(), provider.stiff()])
@@ -117,7 +117,7 @@ fn pressed(it: &AgentRow, line: Option<String>, shown: El<Do>) -> El<Do> {
     ];
     let after = vec![
         beside("Un-settle", icons::ARCHIVE_RESTORE, ACCENT, &menu.put_back),
-        beside(DELETE, icons::TRASH, REMOVED, &menu.delete),
+        beside(DELETE, icons::TRASH, FAILURE, &menu.delete),
         beside("Cancel Settle", icons::UNDO_2, MUTED, &menu.cancel_settle),
         beside("Settle", icons::SETTLED, ACCENT, &menu.settle),
     ];
@@ -134,8 +134,8 @@ fn provider_side(look: &Look) -> f32 {
 
 fn badge(look: &Look, stands: Stands) -> El<Do> {
     let ink = match stands {
-        Stands::NeedsYou => ACCENT,
-        Stands::Failed => REMOVED,
+        Stands::NeedsYou => YOU,
+        Stands::Failed => FAILURE,
         Stands::Done => INK,
         Stands::Working | Stands::Starting | Stands::Offline | Stands::Draft => FAINT,
     };
@@ -235,14 +235,14 @@ pub fn note(
     let act = span(
         action.to_owned(),
         look.caption.weight(SEMIBOLD),
-        if ready { ON_ACCENT } else { FAINT },
+        if ready { GROUND } else { FAINT },
     );
     let act = middle(words(act).lines(1))
         .height(tall)
         .pad_xy(12.0, 0.0)
         .round(tall / 2.0)
-        .fill(if ready { ACCENT } else { HELD })
-        .held(ACCENT.faded(0.8))
+        .fill(if ready { INK } else { HELD })
+        .held(INK.faded(0.8))
         .press(does);
     let said = column([
         words(span(title, look.body.weight(SEMIBOLD), INK)),

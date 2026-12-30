@@ -104,7 +104,7 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
     let inset = |parts: Vec<El<Do>>| column(parts).gap(APART).pad_xy(AROUND, 0.0);
     let screen = maybe(app.frozen, |pixels| {
         let shown = marked(open, pixels, scale, &marks_look()).side(Align::Middle);
-        scroll("report", inset(vec![shown])).fades(CARD)
+        scroll("report", inset(vec![shown])).fades(RAISED)
     });
     let marks = maybe(app.frozen, |_| {
         let hint = "Drag across what is wrong to mark it. A mark can also black out what is \
@@ -115,7 +115,7 @@ fn written(desk: &DeskScreen, open: &OpenReport, app: &FromApp) -> El<Do> {
             true => words(span(hint, SMALL, SECONDARY)),
             false => column(rows).gap(BETWEEN),
         };
-        layers([scroll("marks", inset(vec![shown])).fades(CARD)]).height(MARKS)
+        layers([scroll("marks", inset(vec![shown])).fades(RAISED)]).height(MARKS)
     });
     let whose = desk.pages.accounts.as_ref().zip(open.of_another.as_ref());
     let whose = whose.and_then(|(all, of)| all.accounts.iter().find(|it| it.profile == *of));

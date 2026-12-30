@@ -6,14 +6,12 @@ use app_core::network::{NetworkView, Sight};
 use app_core::sandboxes::CanRun;
 use app_core::{ByteKey, DeviceLine, DevicePlace};
 use app_phone::{PhoneIntent, PhonePage};
-use gui::brush::Drawing;
 use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{Now, device, facts, offer};
 use ui_parts::{devices as said, icons};
-use wire::Platform;
 
 use crate::controls::{Tone, button, tick};
 use crate::does::Do;
@@ -97,15 +95,6 @@ fn none(look: &Look, network: Option<&NetworkView>) -> El<Do> {
     column(parts).gap(16.0).pads([16.0, MARGIN, 0.0, MARGIN])
 }
 
-/// The picture of a device by what it runs.
-pub fn glyph(platform: Platform) -> Drawing {
-    match platform {
-        Platform::Linux => icons::SERVER,
-        Platform::Ios | Platform::Android => icons::PHONE,
-        Platform::Macos | Platform::Windows | Platform::Unspecified => icons::DESKTOP,
-    }
-}
-
 /// A row's second line: what it runs and how it is reached, or which device
 /// brought it until somebody has looked.
 fn line_of(row: &DeviceRow, now: &Now) -> String {
@@ -145,7 +134,7 @@ fn pressed(look: &Look, row_of: &DeviceRow, under: String, does: Offer<Do>) -> E
     let here = present(row_of);
     let name = device(&row_of.name);
     let ink = if here { MUTED } else { FAINT };
-    let lead = mark(glyph(row_of.platform), look.grown(LEAD), ink);
+    let lead = mark(said::icon(row_of.platform), look.grown(LEAD), ink);
     let title = look.body.weight(ui_parts::look::SEMIBOLD);
     let what = said(
         look,
@@ -300,7 +289,7 @@ fn about(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
     let (does, said_of_it, called) = last;
     let last = match does {
         Offer::Hidden => nothing(),
-        does => action(look, None, said_of_it, REMOVED)
+        does => action(look, None, said_of_it, FAILURE)
             .held(HELD)
             .name(called)
             .press(does),
@@ -327,22 +316,26 @@ fn tools(look: &Look, tools: &[DeviceTool]) -> El<Do> {
     if tools.is_empty() {
         return nothing();
     }
-    let title = words(span("Coding tools", look.detail, MUTED));
+    let title = section(look, "Coding tools", None);
     let rows = group(look, AFTER_LEAD, tools.iter().map(|it| tool(look, it)));
-    column([margin([title]), rows]).gap(8.0)
+    column([title, rows]).gap(8.0)
 }
 
 /// That it can run sandboxes, and doesn't.
 fn can_run(look: &Look, it: &CanRun) -> El<Do> {
-    let title = words(span("Sandboxes", look.detail, MUTED));
+    let title = section(look, "Sandboxes", None);
     let icon = mark(icons::SANDBOX, look.grown(20.0), MUTED);
     let said = [
-        words(span(it.title.clone(), look.body, INK)),
+        words(span(
+            it.title.clone(),
+            look.body.weight(ui_parts::look::MEDIUM),
+            INK,
+        )),
         with_code(look, &it.detail).selects(),
     ];
     let does = vec![small(look, &it.set_up, &it.title, INK)];
     let row = acts(look, icon, said, does).name(&*it.title);
-    column([margin([title]), group(look, AFTER_LEAD, [row])]).gap(8.0)
+    column([title, group(look, AFTER_LEAD, [row])]).gap(8.0)
 }
 
 fn tool(look: &Look, it: &DeviceTool) -> El<Do> {
@@ -350,7 +343,11 @@ fn tool(look: &Look, it: &DeviceTool) -> El<Do> {
     // GitHub's `gh` is the only one here with no agent.
     let icon = icon.unwrap_or_else(|| mark(icons::GIT_BRANCH, look.grown(20.0), MUTED));
     let said = [
-        words(span(it.name.clone(), look.body, INK)),
+        words(span(
+            it.name.clone(),
+            look.body.weight(ui_parts::look::MEDIUM),
+            INK,
+        )),
         with_code(look, &it.line).selects(),
     ];
     let does = it
@@ -426,7 +423,7 @@ fn offered_page(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
         false => "Pair to see its agents here and start new ones on it.",
     };
     let content = vec![
-        tile(look, glyph(row_of.platform), INK),
+        tile(look, said::icon(row_of.platform), INK),
         centred(name, look.title, INK).role(Role::Heading),
         centred(&reach, look.detail, MUTED),
         centred(meaning, look.body, MUTED),
@@ -461,7 +458,7 @@ pub fn unpairing(question: &UnpairQuestion, app: &FromApp) -> El<Do> {
         tick(look, &does, &when, question.others_too, offer(turn))
     });
     let content = vec![
-        words(span(format!("Unpair {name}?"), look.title, INK)).role(Role::Heading),
+        headline(look, format!("Unpair {name}?")),
         words(span(lost, look.body, MUTED)),
         maybe(question.sandboxes.as_ref(), |stay| {
             words(span(stay.clone(), look.body, MUTED))
@@ -470,7 +467,7 @@ pub fn unpairing(question: &UnpairQuestion, app: &FromApp) -> El<Do> {
             words(span(only.clone(), look.body, MUTED))
         }),
         maybe(question.failed.as_ref(), |why| {
-            words(span(said::still_paired(why), look.detail, REMOVED))
+            words(span(said::still_paired(why), look.detail, FAILURE))
         }),
     ];
     let foot = vec![

@@ -116,8 +116,8 @@ fn begins(look: &Look, icon: Drawing, said: &str, does: Offer<Do>) -> El<Do> {
     if matches!(does, Offer::Hidden) {
         return nothing();
     }
-    let lead = middle(mark(icon, look.grown(20.0), ACCENT)).width(DISC);
-    let what = words(span(said.to_owned(), look.body, ACCENT));
+    let lead = middle(mark(icon, look.grown(20.0), INK)).width(DISC);
+    let what = words(span(said.to_owned(), look.body, INK));
     row([lead.stiff(), what.grow()])
         .gap(14.0)
         .pad_xy(16.0, 12.0)
@@ -128,7 +128,7 @@ fn begins(look: &Look, icon: Drawing, said: &str, does: Offer<Do>) -> El<Do> {
 }
 
 pub fn signing_in(look: &Look) -> El<Do> {
-    let lead = middle(dot(ACCENT)).width(DISC).stiff();
+    let lead = middle(dot(MUTED)).width(DISC).stiff();
     let what = words(span("Signing in…", look.body, INK));
     row([lead, what.grow()])
         .gap(14.0)
@@ -173,14 +173,14 @@ pub fn one(look: &Look, line: &ProfileLine) -> El<Do> {
     let need = line.seen.as_ref().map_or(0, |seen| seen.need_you);
     let trail = if line.signing_in {
         row([
-            dot(ACCENT),
+            dot(MUTED),
             words(span("Signing in…", look.caption, INK)).lines(1),
         ])
         .gap(6.0)
     } else if line.in_front {
-        mark(icons::CHECK, look.grown(17.0), ACCENT)
+        mark(icons::CHECK, look.grown(17.0), INK)
     } else if signed_out {
-        words(span("Sign In", look.caption, ACCENT)).lines(1)
+        words(span("Sign In", look.caption, INK)).lines(1)
     } else if need > 0 {
         let count = words(span(need.to_string(), look.small_mono, ON_ACCENT)).lines(1);
         middle(count)
@@ -231,9 +231,9 @@ fn chosen(look: &Look, line: &ProfileLine) -> El<Do> {
     };
     let rows = [
         pro,
-        does("Sign Out", ACCENT, offer(&line.sign_out)),
-        does("Remove from This Phone", ACCENT, offer(&line.remove)),
-        does("Delete Account", REMOVED, offer(&line.delete)),
+        does("Sign Out", INK, offer(&line.sign_out)),
+        does("Remove from This Phone", INK, offer(&line.remove)),
+        does("Delete Account", FAILURE, offer(&line.delete)),
     ];
     column([section(look, called(line), None), group(look, PLAIN, rows)]).gap(8.0)
 }
@@ -389,7 +389,7 @@ fn help(look: &Look, export: Option<&ExportView>) -> El<Do> {
         section(look, "Help", None),
         group(look, AFTER_LEAD, rows),
         maybe(failed, |why| {
-            margin([words(span(notices::not_taken(why), look.caption, REMOVED))])
+            margin([words(span(notices::not_taken(why), look.caption, FAILURE))])
         }),
         margin([words(span(
             "A report includes a screenshot and this phone’s diagnostic dump.",

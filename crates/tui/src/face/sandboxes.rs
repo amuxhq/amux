@@ -131,7 +131,8 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
         card(&mut doc, it);
     }
     if let Some(it) = &it.notice {
-        notice(&mut doc, it, MARGIN);
+        // In line with what the chat says, and with its own buttons.
+        notice(&mut doc, it, UNDER);
     }
     doc.mark(it.on);
     doc
@@ -431,7 +432,8 @@ pub(super) fn sheet(
     let theme = doc.theme;
     doc.blank().line().put(&it.title, theme.emphasis());
     for words in &it.words {
-        doc.blank().para(words, MARGIN, theme.text());
+        doc.blank()
+            .para(&words.replace("**", ""), MARGIN, theme.text());
     }
     let rows = it.providers.iter().flat_map(|group| &group.rows);
     let names = rows.map(|one| str_width(&one.name)).max();

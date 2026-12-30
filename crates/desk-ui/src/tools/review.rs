@@ -1031,7 +1031,7 @@ fn editor(view: &ReviewWritingView, wanted: Option<&KeysWanted>, look: &Look2) -
     ])
     .gap(8.0)
     .pad(12.0)
-    .fill(CARD)
+    .fill(RAISED)
     .border(1.0, ACCENT)
     .round(CARD_CORNER);
     column([card]).pad_xy(10.0, 4.0)

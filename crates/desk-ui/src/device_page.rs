@@ -144,7 +144,7 @@ fn tool(it: &DeviceTool) -> El<Do> {
         program => provider_tile(program, &it.name, TILE),
     };
     let said = column([
-        words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
         with_code(&it.line).selects(),
     ]);
     let does = it.buttons.iter().map(|does| {

@@ -53,7 +53,7 @@ pub fn shortcuts(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>
         .pad_xy(APART, 0.0);
     let shown = sheet(
         TITLE,
-        column([top, scroll("shortcuts", column([all])).fades(CARD)])
+        column([top, scroll("shortcuts", column([all])).fades(RAISED)])
             .gap(16.0)
             .pad_xy(0.0, 20.0)
             .most_height(height - 2.0 * clear),

@@ -66,11 +66,12 @@ impl ProviderKind {
         self.cloud().map_or("", |cloud| cloud.company)
     }
 
-    /// What to do on the page that has just opened. `takes_copied` is whether
-    /// amux sees that it was copied.
+    /// What to do on the page that has just opened, with what to press there
+    /// between pairs of asterisks. `takes_copied` is whether amux sees that it
+    /// was copied.
     pub(super) fn make_a_key(self, takes_copied: bool) -> String {
         let make = match self {
-            Self::Sprites => "Press Create Token, then Copy.",
+            Self::Sprites => "Press **Create Token**, then **Copy**.",
             Self::E2b => "Copy a key from its API Keys page.",
             Self::Boat => {
                 "Copy a key from its API Keys page. One of the kind “ci” is enough. Choose the \

@@ -26,12 +26,12 @@ use crate::controls::{
 };
 use crate::does::Shares;
 use crate::fields::{line_field, refused};
-use crate::forms::{card, tick};
+use crate::forms::{file_tick, raised_card};
 use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
 use crate::pictures::{Pictures, pictured};
 use crate::places::places;
-use crate::sandboxes::{listed, notice_card};
+use crate::sandboxes::notice_card;
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::{
@@ -75,10 +75,9 @@ pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, now: &Now, mac: bool) -
             SHELF + TUCKED,
         );
         room.put(2, shelf);
-        let beside = SHELF_IN + 8.0;
-        let noted = room.height_at(1, width - 2.0 * beside);
+        let noted = room.height_at(1, width - 2.0 * SHELF_IN);
         let over = top - SHELF - 10.0 - noted;
-        room.put(1, rect(x + beside, over, width - 2.0 * beside, noted));
+        room.put(1, rect(x + SHELF_IN, over, width - 2.0 * SHELF_IN, noted));
         // Gone when a tall message leaves it no room.
         let tall = room.height_at(0, width);
         let tall = if over < tall + 32.0 { 0.0 } else { tall };
@@ -390,14 +389,15 @@ fn needs(page: &NewAgentView) -> El<Do> {
     let needs = page.sandbox.as_ref().and_then(|it| it.needs.as_ref());
     maybe(needs, |needs| {
         let title = maybe(needs.title.as_ref(), |title| {
-            words(span(title.clone(), SMALL.weight(SEMIBOLD), SECONDARY)).pad_xy(14.0, 10.0)
+            words(span(title.clone(), SMALL.weight(SEMIBOLD), SECONDARY))
+                .pads([10.0, 14.0, 8.0, 14.0])
         });
         // One thing is to be done first.
         let mut buttons = needs.rows.iter().filter(|row| row.button.is_some());
         let first = buttons.next().map(|row| &row.of);
         let rows = needs.rows.iter();
         let rows = rows.map(|row| need(page, row, first == Some(&row.of)));
-        card([title].into_iter().chain(rows))
+        raised_card([title].into_iter().chain(rows))
     })
 }
 
@@ -422,7 +422,7 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
         (_, false) => (SMALL, SECONDARY),
     };
     let said = column([
-        words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        words(span(it.name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
         words(span(it.line.clone(), set, ink)),
     ]);
     let end = match (&it.button, it.state) {
@@ -433,10 +433,13 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
                 .name(format!("{} {}", button.label, it.name))
         }
         (None, NeedState::AtWork) => spinner(&it.line).stiff(),
-        (None, NeedState::Done) => mark(icons::CHECK, 15.0, ADDED).stiff().name("Done"),
+        (None, NeedState::Done) => mark(icons::CHECK, 15.0, GOOD).stiff().name("Done"),
         (None, NeedState::Open) => nothing(),
     };
-    let line = listed(tile, said.gap(2.0), [end]).name(&*it.name);
+    let line = row([tile, said.gap(1.0).grow(), end])
+        .gap(12.0)
+        .pad_xy(14.0, 8.0)
+        .name(&*it.name);
     let line = match offer(&it.opens) {
         Offer::Hidden => line,
         opens => line.lights().press(opens),
@@ -444,7 +447,7 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
     let files = maybe(it.files.as_ref(), |files| {
         let ticks = files.ticks.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
-            tick(&file.path, more, file.on, offer(&file.turn))
+            file_tick(&file.path, more, file.on, offer(&file.turn))
         });
         column([
             column(ticks.collect::<Vec<_>>()).gap(8.0),
@@ -454,8 +457,8 @@ fn need(page: &NewAgentView, it: &Need, first: bool) -> El<Do> {
             ),
             refused(files.problem.clone()),
         ])
-        .gap(8.0)
-        .pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0])
+        .gap(7.0)
+        .pads([0.0, 14.0, 10.0, 14.0 + TILE + 12.0])
     });
     column([line, files])
 }

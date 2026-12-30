@@ -67,7 +67,7 @@ pub fn card(
     }
     let rows = column(rows).pad(4.0);
     layers([scroll(("card", id), rows)])
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(PANEL)
         .clip()

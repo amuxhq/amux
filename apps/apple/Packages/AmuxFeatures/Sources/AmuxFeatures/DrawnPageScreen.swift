@@ -87,7 +87,10 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         view.addPinnedSubview(drawn.view)
         // The page paints its own ground, and the system cannot know which: it
         // would fade what goes under the bar into a sheet's own grey.
-        drawn.view.backgroundColor = design.ground.uiColor
+        // A sheet is raised: in the dark nothing else tells it from the page
+        // under it.
+        let ground = if case .sheet = place { design.raised } else { design.ground }
+        drawn.view.backgroundColor = ground.uiColor
         if talks { drawn.view.topEdgeEffect.style = .soft }
         refresh.sync(on: drawn.view)
         setContentScrollView(drawn.view, for: .top)

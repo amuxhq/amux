@@ -431,6 +431,8 @@ fn every_answer_is_in_a_narrow_card_and_all_in_a_line_in_a_wide_one() {
         ..view(command("cargo test"))
     };
     let names = ["Reply Instead", "Deny", "Deny and stop"];
+    // Its words are in line with the card's, and what lights goes past them.
+    let starts = 16.0 - 7.0;
     for (main, name) in [
         (ChoiceOutcome::AllowOnce, "Allow"),
         (always.clone(), says::answer(&always).leak()),
@@ -442,17 +444,17 @@ fn every_answer_is_in_a_narrow_card_and_all_in_a_line_in_a_wide_one() {
             .map(|name| named(&turns, name))
             .collect();
         for (at, one) in all.iter().enumerate() {
-            assert!(one.x >= 20.0 && one.right() <= 296.5, "{name}: {all:?}");
+            assert!(one.x >= starts && one.right() <= 300.5, "{name}: {all:?}");
             assert!(
                 all[..at].iter().all(|other| one.both(*other).is_empty()),
                 "{name}: {all:?}"
             );
         }
         let main = all.last().expect("four");
-        assert!((main.right() - 296.0).abs() < 1.0, "{main:?}");
+        assert!((main.right() - 300.0).abs() < 1.0, "{main:?}");
     }
     let turns = show(Asked(chat(1), asked(ChoiceOutcome::AllowOnce)), 700);
     let all = names.map(|name| named(&turns, name));
     assert!(all.iter().all(|it| it.y == all[0].y), "{all:?}");
-    assert_eq!(all[0].x, 20.0);
+    assert_eq!(all[0].x, starts);
 }

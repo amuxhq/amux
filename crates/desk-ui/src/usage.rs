@@ -201,7 +201,7 @@ pub fn glance(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> Option<El<D
             column([all]).pad(4.0),
         ])
         .width(340.0)
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(CARD_CORNER)
         .shadow(FLOATING)
@@ -547,8 +547,8 @@ fn meter_line(
     ];
     let spoken: Vec<_> = spoken.into_iter().flatten().collect();
     let head = row([
-        words(span(window, BODY, TEXT)).lines(1),
-        space().least(8.0, 0.0),
+        words(span(window, BODY, TEXT)).lines(1).stiff(),
+        space(),
         maybe(resets, |resets| {
             words(span(resets, SMALL, SECONDARY)).lines(1)
         }),
@@ -605,7 +605,7 @@ fn activity(page: &UsagePage, now: &Now) -> El<Do> {
             }
         }),
         space(),
-        segmented("Range", ranges, 72.0),
+        segmented("Range", ranges, 70.0),
     ])
     .gap(10.0);
     let shown = match activity {
@@ -781,7 +781,7 @@ fn bar_card(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> El<
         .gap(5.0)
         .pad(10.0)
         .width(168.0)
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(CONTROL)
         .shadow(FLOATING)

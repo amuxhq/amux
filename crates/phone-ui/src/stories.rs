@@ -128,6 +128,7 @@ fn every_page_can_be_shown_and_pressed() {
                 let laid_out = AssertUnwindSafe(|| {
                     let from_app = FromApp {
                         around: &around,
+                        ground: crate::look::GROUND,
                         look: &look,
                         now: &now,
                         drawn: &drawn,

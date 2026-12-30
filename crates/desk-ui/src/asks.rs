@@ -26,8 +26,8 @@ use gui::window::accesskit::Role;
 use gui::window::{Key, KeyPress, Modifiers};
 
 use crate::controls::{
-    AnswersBy, Controls, Tone, UNUSABLE, answer, button, chip, faded, field_frame, small_button,
-    spinner, typed_in,
+    AnswersBy, Controls, Tone, UNUSABLE, answer, aside_button, button, chip, faded, field_frame,
+    small_button, spinner, typed_in,
 };
 use crate::fields::line_field;
 use crate::forms::tick;
@@ -43,10 +43,10 @@ const TALLEST: f32 = 280.0;
 /// The tallest an option's preview is before it scrolls.
 const PREVIEW: f32 = 236.0;
 /// Between the card's edge and what is in it.
-const EDGES: f32 = 20.0;
+const EDGES: f32 = 16.0;
 /// How much of that the scroll bar takes: what is left holds the ring of what
 /// the keyboard scrolls, clear of the card's border.
-const BAR_ROOM: f32 = 14.0;
+const BAR_ROOM: f32 = 12.0;
 /// Between what the keyboard scrolls and its ring, on the other sides.
 const RING_ROOM: f32 = 6.0;
 
@@ -93,7 +93,7 @@ pub fn asks(
     let content =
         column([ask.content(leads, patches)]).pads([RING_ROOM, BAR_ROOM, RING_ROOM, RING_ROOM]);
     let content = scroll("content", content)
-        .fades(CARD)
+        .fades(RAISED)
         .round(CONTROL)
         .read_by_key();
     let content = match card.body {
@@ -116,13 +116,13 @@ pub fn asks(
         ask.state(),
         ask.buttons(stop),
     ])
-    .gap(16.0)
+    .gap(13.0)
     .pad(EDGES)
-    .fill(CARD)
+    .fill(RAISED)
     .border(1.0, EDGE)
     .focus_border(FOCUSED)
     .round(PANEL)
-    .shadow(FLOATING)
+    .shadow(LYING)
     .role(Role::Group)
     .name(says::headline(&card.body));
     let whole = typed_in(
@@ -194,14 +194,17 @@ impl Ask<'_> {
         };
         // What the card is about is in its title alone.
         let title = match &card.body {
-            AskBody::Key { title, .. } => {
-                words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)).grow()
+            AskBody::Key {
+                title, why: about, ..
             }
-            AskBody::SetUp { title, about, .. } => column([
+            | AskBody::SetUp { title, about, .. } => column([
                 words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
-                words(span(about.clone(), SMALL, SECONDARY)),
+                maybe((!about.is_empty()).then_some(about), |about| {
+                    words(span(about.clone(), BODY, SECONDARY)).leading(2.0)
+                }),
             ])
             .gap(2.0)
+            .selects()
             .grow(),
             body => words(span(says::headline(body), SMALL.weight(MEDIUM), SECONDARY)).lines(1),
         };
@@ -219,18 +222,16 @@ impl Ask<'_> {
                 said(by.to_owned(), TERTIARY).stiff()
             }),
         };
-        let icon = mark(icon, 14.0, ink).stiff();
+        let large = matches!(card.body, AskBody::SetUp { .. } | AskBody::Key { .. });
+        let icon = mark(icon, if large { 18.0 } else { 14.0 }, ink).stiff();
         let position = maybe(says::position(card), |at| said(at, TERTIARY).stiff());
-        match &card.body {
+        match large {
             // Beside the first of its lines.
-            AskBody::SetUp { .. } => {
-                let icon = row([icon]).pads([3.0, 0.0, 0.0, 0.0]);
-                row([icon, title, aside.stiff(), position]).cross(Align::Start)
-            }
-            AskBody::Key { .. } => row([icon, title, aside.stiff(), position]),
-            _ => row([icon, title, space(), aside.stiff(), position]),
+            true => row([icon, title, aside.stiff(), position])
+                .cross(Align::Start)
+                .gap(11.0),
+            false => row([icon, title, space(), aside.stiff(), position]).gap(8.0),
         }
-        .gap(8.0)
     }
 
     fn content(&self, leads: &Leads, patches: &Patches) -> El<Do> {
@@ -300,7 +301,9 @@ impl Ask<'_> {
                     row([mark(icons::FILE_TEXT, 14.0, SECONDARY).stiff(), said.grow()]).gap(10.0)
                 });
                 vec![
-                    why(summary, PROSE),
+                    maybe((!summary.is_empty()).then_some(summary), |said| {
+                        words(span(said.clone(), BODY, PROSE)).leading(4.0)
+                    }),
                     maybe((!adds.is_empty()).then_some(rows), |rows| {
                         column(rows.collect::<Vec<_>>()).gap(10.0)
                     }),
@@ -359,18 +362,10 @@ impl Ask<'_> {
                 let lines = lines.map(|line| words(span(line, SMALL_CODE, PROSE)));
                 vec![why(reason, SECONDARY), column(lines).gap(2.0)]
             }
-            AskBody::Key { why: said, .. } => {
-                let key = self.view.key.as_ref();
-                vec![
-                    maybe((!said.is_empty()).then_some(said), |said| {
-                        words(span(said.clone(), BODY, SECONDARY)).leading(4.0)
-                    }),
-                    maybe(key, key_lines),
-                ]
-            }
+            AskBody::Key { .. } => vec![maybe(self.view.key.as_ref(), key_lines)],
             AskBody::Unknown => vec![why(says::UNKNOWN, SECONDARY)],
         };
-        column(parts).gap(16.0).selects()
+        column(parts).gap(12.0).selects()
     }
 
     /// Which key it is to be, or where one is pasted, and what is kept of it.
@@ -391,7 +386,7 @@ impl Ask<'_> {
         let script = maybe(key.script.as_ref(), |it| {
             let ink = if it.warns { CAUTION } else { SECONDARY };
             let said = span(format!("{} ", it.said), SMALL, ink);
-            let more = span(it.label.clone(), SMALL, ACCENT).link(0);
+            let more = span(it.label.clone(), SMALL, ink).under(QUATERNARY).link(0);
             let said = rich([said, more]).links([Link {
                 press: offer(&it.open),
                 help: String::new(),
@@ -402,7 +397,11 @@ impl Ask<'_> {
                 false => said.leading(4.0).selects(),
             }
         });
-        let slots = key.slots.iter().map(|slot| self.key_slot(slot));
+        let slots = key.slots.iter();
+        // What stands at the foot of the card is not here too.
+        let slots = slots
+            .filter(|slot| !is_bare(slot))
+            .map(|slot| self.key_slot(slot));
         let slots: Vec<_> = slots.collect();
         let slots = maybe((!slots.is_empty()).then_some(slots), |slots| {
             column(slots).gap(12.0)
@@ -732,7 +731,20 @@ impl Ask<'_> {
                         }
                     }
                 }
-                answers(quiet("Reply Instead", &view.reply), false, kids)
+                let bare = view.key.iter().flat_map(|key| &key.slots);
+                let others = bare.filter(|slot| is_bare(slot));
+                let others = others.filter_map(|slot| slot.other.as_ref());
+                let others = others.map(|it| aside_button(&it.label, offer(&it.turn)));
+                let reply = aside_button("Reply Instead", offer(&view.reply));
+                let aside: Vec<_> = [reply]
+                    .into_iter()
+                    .chain(others)
+                    .filter(|one| !one.is_nothing())
+                    .collect();
+                let aside = maybe((!aside.is_empty()).then_some(aside), |aside| {
+                    row(aside).gap(10.0)
+                });
+                answers(aside, false, kids)
             }
         }
     }
@@ -922,14 +934,19 @@ fn key_lines(key: &KeyView) -> El<Do> {
         ])
         .cross(Align::Start)
     }))
-    .gap(7.0)
+    .gap(6.0)
+}
+
+/// Its key is chosen, and all there is to do is to choose another.
+fn is_bare(slot: &KeySlot) -> bool {
+    slot.picks.is_empty() && slot.lines.is_empty() && slot.name.is_empty()
 }
 
 fn key_line(it: &KeyLine) -> El<Do> {
     let (set, ink) = match it.kind {
         KeyLineKind::Words => (BODY, TEXT),
-        KeyLineKind::Good => (BODY.weight(MEDIUM), ADDED),
-        KeyLineKind::Code => (CODE, TEXT),
+        KeyLineKind::Good => (BODY.weight(SEMIBOLD), GOOD),
+        KeyLineKind::Code => (SMALL_CODE, TEXT),
     };
     let said = words(span(it.said.clone(), set, ink));
     let aside = maybe((!it.aside.is_empty()).then_some(&it.aside), |aside| {
@@ -1008,7 +1025,7 @@ pub fn keys_in_use(it: &KeyUse) -> El<Do> {
     column(doing.chain(reading))
         .gap(4.0)
         .pads([6.0, 8.0, 6.0, 12.0])
-        .fill(CARD)
+        .fill(RAISED)
         .border(1.0, LINE)
         .round(CARD_CORNER)
         .name("Keys in use")

@@ -40,3 +40,17 @@ regexes = ['''^(id|key|name)-[0-9a-f]{12}$''']
 [[allowlists]]
 description = "CryptoKit's private key type"
 regexes = ['''^Curve25519\.KeyAgreement\.PrivateKey$''']
+
+# Tests of finding and hiding keys need values shaped like real ones. Each is
+# invented, or the example key in Stripe's documentation, and is named whole,
+# so any other key in those files is still caught.
+[[allowlists]]
+description = "Invented keys in tests of finding and hiding keys"
+regexes = [
+  '''^sk_(test|live)_51HabcDEF(0123456789)?$''',
+  '''^sk_test_4eC39HqLyjWDarjtT1(zdp7dc)?$''',
+  '''^re_8XyQ2vLmN4pRsTuV$''',
+  '''^gho_PretendPretend0123456789$''',
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^01234567-89ab-cdef-0123-456789abcdef$''',
+]

@@ -114,6 +114,18 @@ fn a_computers_page_says_how_each_of_its_programs_stands() {
 }
 
 #[test]
+fn a_computer_without_gh_says_where_to_get_it() {
+    let mut desk = desk();
+    desk.atlas.says_of_github(wire::GitHubOnHost::default());
+    let tools = desk.tools();
+    let github = tools.last().expect("it is listed after what is there");
+    assert_eq!((&*github.name, &*github.line), ("GitHub", "Not installed"));
+    desk.choose(&github.buttons.clone(), "Install…");
+    let page = Effect::OpenUrl("https://cli.github.com".to_owned());
+    assert!(desk.app.effects().contains(&page));
+}
+
+#[test]
 fn a_sign_in_goes_on_where_the_link_to_its_computer_goes_and_comes_back() {
     let mut desk = desk();
     desk.signs_in("codex");

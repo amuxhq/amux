@@ -129,8 +129,9 @@ included.
 
 Open **Devices** and choose the device. **Coding tools** lists what it has:
 Claude Code, Codex, [the other agents](../use/other-agents.md) amux knows, and
-GitHub's `gh`, each with the account it's signed in to. In the terminal app,
-press **tools** beside the device.
+GitHub's `gh`, each with the account it's signed in to. If `gh` isn't there,
+**Install…** opens the page to get it from. In the terminal app, press **tools**
+beside the device.
 
 Press **Sign In** beside one. The page to sign in on opens on the device you're
 holding, and the other device waits:

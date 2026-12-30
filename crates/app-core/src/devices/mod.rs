@@ -275,8 +275,11 @@ impl Devices {
                 cx.effect(Effect::Copy(known.sign_in_command.to_owned()));
             }
             DevicesAct::Install(program) => {
-                let known = wire::agents::provider(&program)?;
-                cx.effect(Effect::OpenUrl(known.install_url.to_owned()));
+                let page = match program == words::GITHUB {
+                    true => "https://cli.github.com",
+                    false => wire::agents::provider(&program)?.install_url,
+                };
+                cx.effect(Effect::OpenUrl(page.to_owned()));
             }
             DevicesAct::AddDevice => self.open = None,
             DevicesAct::Files(host) => {
@@ -1021,12 +1024,27 @@ fn starts_there(fleet: &ui_state::FleetState, host: &[u8]) -> bool {
 
 impl Devices {
     /// The coding tools a device has that said whether they are signed in,
-    /// and `gh`; with none of the tools there, the ones most people start
-    /// with, to install.
+    /// and `gh`, or that it is to be installed; with none of the tools there,
+    /// the ones most people start with, to install.
     fn tools(&self, profile: &ProfileId, entry: &HostEntry) -> Vec<DeviceTool> {
         if !runs_agents(entry) {
             return Vec::new();
         }
+        let to_install = |program: &str, name: String| DeviceTool {
+            program: program.to_owned(),
+            name,
+            line: "Not installed".to_owned(),
+            signed_in: false,
+            buttons: vec![Button {
+                label: "Install…".to_owned(),
+                act: view::offer(DevicesAct::Install(program.to_owned()), profile),
+            }],
+            menu: Vec::new(),
+        };
+        let github = words::program(words::GITHUB);
+        // One that has said nothing of it has an older amux, or is looking.
+        let no_github = entry.github.as_ref().is_some_and(|it| !it.installed);
+        let no_github = no_github.then(|| to_install(words::GITHUB, github.to_owned()));
         let named = entry.providers.iter();
         let named = named.filter(|provider| !provider.provider.is_empty());
         let mut installed = named
@@ -1035,18 +1053,9 @@ impl Devices {
             .peekable();
         if installed.peek().is_none() {
             let had = named.filter(|provider| !provider.install_url.is_empty());
-            let install = had.map(|it| DeviceTool {
-                program: it.provider.clone(),
-                name: long_name(&it.provider, it.name()),
-                line: "Not installed".to_owned(),
-                signed_in: false,
-                buttons: vec![Button {
-                    label: "Install…".to_owned(),
-                    act: view::offer(DevicesAct::Install(it.provider.clone()), profile),
-                }],
-                menu: Vec::new(),
-            });
-            return install.collect();
+            let install =
+                had.map(|it| to_install(&it.provider, long_name(&it.provider, it.name())));
+            return install.chain(no_github).collect();
         }
         let tools = installed.filter_map(|it| {
             let account = it.accounts.iter().find(|account| account.current);
@@ -1060,10 +1069,10 @@ impl Devices {
                 newest: &it.newest_version,
             })
         });
-        let github = entry.github.as_ref().filter(|it| it.installed);
-        let github = github.map(|it| Tool {
+        let installed = entry.github.as_ref().filter(|it| it.installed);
+        let github = installed.map(|it| Tool {
             program: words::GITHUB,
-            name: words::program(words::GITHUB).to_owned(),
+            name: github.to_owned(),
             signed_in: it.signed_in,
             account: vec![&it.account],
             newest: &it.newest_version,
@@ -1072,7 +1081,8 @@ impl Devices {
         // Those that sign in with a press before those with a command to run.
         all.sort_by_key(|tool| sign_in_act(tool.program, entry).is_none());
         let all = all.into_iter();
-        all.map(|tool| self.tool(profile, entry, tool)).collect()
+        let all = all.map(|tool| self.tool(profile, entry, tool));
+        all.chain(no_github).collect()
     }
 
     fn tool(&self, profile: &ProfileId, entry: &HostEntry, tool: Tool<'_>) -> DeviceTool {

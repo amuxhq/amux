@@ -544,8 +544,8 @@ pub fn asks<'a>(
         ])
         .gap(2.0)
         .pad_xy(12.0, 10.0)
-        .fill(INSET)
-        .border(1.0, LINE)
+        // Only to be read, so it doesn't look like the field it stands by.
+        .fill(WELL)
         .round(CONTROL)
     });
     let losses = maybe((!it.losses.is_empty()).then_some(&it.losses), |all| {

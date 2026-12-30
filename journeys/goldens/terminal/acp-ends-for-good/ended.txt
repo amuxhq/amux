@@ -1,5 +1,5 @@
 
-  one-shot │ This folder · /tmp/journey/aj-xxxxxxxx/net/desk/work                           stopped │ [Home]
+  one-shot │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                         stopped │ [Home]
 
 
 

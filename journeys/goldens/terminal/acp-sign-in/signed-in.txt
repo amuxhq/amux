@@ -1,5 +1,5 @@
 
-  locked │ This folder · /tmp/journey/aj-xxxxxxxx/net/desk/work                                       [Home]
+  locked │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                     [Home]
 
 
 

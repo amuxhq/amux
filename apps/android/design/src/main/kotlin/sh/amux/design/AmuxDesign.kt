@@ -267,7 +267,7 @@ data class AmuxDesign(
     companion object {
         /**
          * The app's one skin: type-led, neutral surfaces with crisp hairlines,
-         * a single blue attention accent, and mono kept for commands and paths.
+         * a single blue accent, and mono kept for commands and paths.
          */
         val App = AmuxDesign(
             name = "Studio",

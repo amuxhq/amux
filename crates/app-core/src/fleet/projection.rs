@@ -56,9 +56,8 @@ pub struct FleetCard {
     /// worktree on this device names no device. What its card's first line
     /// and its chat's header say.
     pub place_and_device: String,
-    /// Where that is in a word or two, beside its name over its chat: "This
-    /// folder" or "Worktree" on this device, else its device or what its
-    /// sandbox runs on.
+    /// The device it works on, or what its sandbox runs on, beside its name
+    /// over its chat. Empty where that could only be this one device.
     pub whereabouts: String,
     /// How loud the family is.
     pub family_attention: Attention,
@@ -500,11 +499,9 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
     if names_device && place != device {
         place_and_device = format!("{place_and_device} · {device}");
     }
-    let whereabouts = match worktree {
-        // A subagent has no folder of its own.
-        _ if !at_hand || agent.folder.is_empty() => device,
-        Some(_) => "Worktree",
-        None => "This folder",
+    let whereabouts = match names_devices || sandbox || !at_hand {
+        true => device,
+        false => "",
     };
     let state = row_state(fleet, local_host, agent);
     let unseen = matches!(state, RowState::Idle | RowState::Exited(_)) && fleet.unseen(agent);

@@ -6,7 +6,7 @@ use app_core::accounts::{
 };
 use app_core::{FieldId, Offer as Offered};
 use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
-use gui::el::{El, Offer, column, hosted, mark, maybe, words};
+use gui::el::{El, Offer, column, mark, maybe, words};
 use gui::text::span;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::{device, offer};
@@ -15,9 +15,10 @@ use ui_parts::{icons, notices};
 use crate::FromApp;
 use crate::controls::{Tone, button, buttons};
 use crate::does::Do;
-use crate::fields::{Written, number};
+use crate::fields::Written;
 use crate::look::*;
 use crate::rows::*;
+use crate::sandboxes::line_box;
 use crate::settings::{one, signing_in};
 
 /// The fields of what is asked.
@@ -83,13 +84,7 @@ pub fn leaving(question: &LeavingQuestion, app: &FromApp) -> El<Do> {
                 };
                 column([strong("Nothing was deleted"), quiet(why)]).gap(4.0)
             });
-            let typed = hosted(number(&FieldId::AccountEmail))
-                .least(0.0, look.grown(30.0))
-                .most_height(look.grown(44.0));
-            let typed = column([typed])
-                .pad_xy(12.0, 8.0)
-                .border(1.0, LINE)
-                .round(CONTROL);
+            let typed = line_box(look, &FieldId::AccountEmail);
             (
                 vec![
                     title("Delete this account?".to_owned()),

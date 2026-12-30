@@ -1228,8 +1228,16 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             }
         }
         if writing.words().is_empty() {
-            let shows = 0.0..at.height;
-            self.placeholder.paint(brush, at.at(), shows, None);
+            // One set larger or smaller than what is written stands in the
+            // middle of the line that is for writing.
+            let tall = self.placeholder.size().height;
+            let over = match shared.one_line {
+                true => (at.height - tall) / 2.0,
+                false => 0.0,
+            };
+            let from = point(at.x, at.y + over);
+            self.placeholder
+                .paint(brush, from, 0.0..tall.max(at.height), None);
         }
         let shows = placed.gone.y..placed.gone.y + at.height;
         paragraphs.paint(brush, from, shows, None);

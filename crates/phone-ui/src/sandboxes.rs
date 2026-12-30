@@ -456,7 +456,20 @@ pub fn written(profile: &ByteKey, sheet: &SandboxSheet) -> Vec<Written> {
     field.chain(personal::written(profile, sheet)).collect()
 }
 
-/// Around a field on a sheet.
+/// A field for a line on a sheet, in the middle of its box, which grows to
+/// two.
+pub(crate) fn line_box(look: &Look, field: &FieldId) -> El<Do> {
+    let place = hosted(number(field))
+        .least(0.0, look.grown(22.0))
+        .most_height(look.grown(44.0));
+    row([place.grow()])
+        .least(0.0, look.grown(30.0) + 16.0)
+        .pad_xy(12.0, 8.0)
+        .border(1.0, LINE)
+        .round(CONTROL)
+}
+
+/// Around a field of many lines on a sheet.
 pub(crate) fn boxed(place: El<Do>) -> El<Do> {
     column([place])
         .pad_xy(12.0, 8.0)
@@ -594,8 +607,8 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         ])
         .gap(4.0)
         .pad(14.0)
-        .fill(INSET)
-        .border(1.0, LINE)
+        // Only to be read, so it doesn't look like the field it stands by.
+        .fill(SUNKEN)
         .round(CONTROL)
     }));
     let problem = it.problem.as_ref();
@@ -623,10 +636,7 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
         Some(field) => {
             let first = does.next().unwrap_or_else(nothing);
             content.extend(does);
-            let place = hosted(number(&field_of(profile, field.secret)))
-                .least(0.0, look.grown(30.0))
-                .most_height(look.grown(44.0));
-            let place = boxed(place);
+            let place = line_box(look, &field_of(profile, field.secret));
             let over = field.note.as_ref().filter(|_| field.hint.is_none());
             let label = over.map(|_| words(span(field.label.clone(), look.detail, INK)).unsaid());
             let mut foot: Vec<_> = label.into_iter().chain([place]).collect();

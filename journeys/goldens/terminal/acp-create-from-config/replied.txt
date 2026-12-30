@@ -1,5 +1,5 @@
 
-  helper │ This folder · /tmp/journey/aj-xxxxxxxx/net/desk/work                                       [Home]
+  helper │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                     [Home]
 
 
 

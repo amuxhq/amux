@@ -3,7 +3,7 @@
 
 use app_core::secrets::{OpensRow, SecretRow, SecretSheet, SecretsPage};
 use app_core::{FieldId, Offer};
-use gui::el::{El, Item, column, hosted, mark, nothing, words};
+use gui::el::{El, Item, column, mark, nothing, words};
 use gui::text::span;
 use ui_parts::icons;
 use ui_parts::said::offer;
@@ -11,10 +11,10 @@ use ui_parts::said::offer;
 use crate::FromApp;
 use crate::controls::{Tone, answers, button};
 use crate::does::Do;
-use crate::fields::{Written, number};
+use crate::fields::Written;
 use crate::look::*;
 use crate::rows::*;
-use crate::sandboxes::{notice_panel, title, two};
+use crate::sandboxes::{line_box, notice_panel, title, two};
 
 pub fn secrets(it: &SecretsPage, app: &FromApp) -> El<Do> {
     let look = app.look;
@@ -140,13 +140,7 @@ pub fn asks(page: &SecretsPage, it: &SecretSheet, app: &FromApp) -> El<Do> {
     );
     content.extend(it.lines.iter().map(|it| {
         let id = FieldId::Secret(page.profile.clone(), it.line);
-        let place = hosted(number(&id))
-            .least(0.0, look.grown(30.0))
-            .most_height(look.grown(44.0));
-        let place = column([place])
-            .pad_xy(12.0, 8.0)
-            .border(1.0, LINE)
-            .round(CONTROL);
+        let place = line_box(look, &id);
         let label = words(span(it.label.clone(), look.detail, INK)).unsaid();
         let note = it.note.as_ref();
         let note = note.map(|note| words(span(note.clone(), look.detail, MUTED)));

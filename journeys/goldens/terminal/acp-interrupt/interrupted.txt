@@ -1,5 +1,5 @@
 
-  runner │ This folder · /tmp/journey/aj-xxxxxxxx/net/desk/work                                       [Home]
+  runner │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                                     [Home]
 
 
 

@@ -655,7 +655,7 @@ fn stands(home: &Home, name: &str) -> (String, String) {
 }
 
 #[test]
-fn an_agent_in_a_worktree_says_which_and_any_other_here_that_it_is_in_the_folder() {
+fn a_row_says_which_worktree_and_a_chat_only_which_device() {
     let mut w = World::new(1);
     let (studio, laptop) = (w.machine("studio"), w.machine("laptop"));
     w.pair(studio, laptop);
@@ -676,9 +676,9 @@ fn an_agent_in_a_worktree_says_which_and_any_other_here_that_it_is_in_the_folder
         let (row, chat) = stands(home, name);
         format!("{row} | {chat}")
     };
-    let worktree = "shop · cart-totals-laptop | Worktree";
+    let worktree = "shop · cart-totals-laptop | laptop";
     assert_eq!(said(&home, "cart-totals-laptop"), worktree);
-    assert_eq!(said(&home, "release-laptop"), "shop · laptop | This folder");
+    assert_eq!(said(&home, "release-laptop"), "shop · laptop | laptop");
     let there = "shop · cart-totals-studio · studio | studio";
     assert_eq!(said(&home, "cart-totals-studio"), there);
     assert_eq!(said(&home, "release-studio"), "shop · studio | studio");
@@ -689,4 +689,25 @@ fn an_agent_in_a_worktree_says_which_and_any_other_here_that_it_is_in_the_folder
     home.act(FleetAct::Narrow(Some(only)));
     let there = "shop · cart-totals-studio | studio";
     assert_eq!(said(&home, "cart-totals-studio"), there);
+}
+
+#[test]
+fn a_chat_on_the_only_device_names_none() {
+    let mut w = World::new(1);
+    let laptop = w.machine("laptop");
+    laptop.repo("shop");
+    for (name, worktree) in [("release", None), ("cart-totals", Some(Default::default()))] {
+        laptop.start_agent(wire::CreateAgentRequest {
+            name: Some(name.to_owned()),
+            folder: "~/shop".to_owned(),
+            provider: "claude".to_owned(),
+            new_worktree: worktree,
+            ..Default::default()
+        });
+    }
+    let home = Home::start(w, laptop, laptop);
+    let at = |name| stands(&home, name);
+    assert_eq!(at("release"), ("shop".to_owned(), String::new()));
+    let worktree = "shop · cart-totals".to_owned();
+    assert_eq!(at("cart-totals"), (worktree, String::new()));
 }

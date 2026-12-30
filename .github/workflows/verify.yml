@@ -284,6 +284,14 @@ jobs:
       - name: Run iPhone smoke journeys
         timeout-minutes: 30
         run: just ios smoke
+      - name: Upload what the journeys drew and did
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-journeys
+          path: target/journeys/phone
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Say what Buck2 ran and what came from the cache
         if: always()
         run: |
